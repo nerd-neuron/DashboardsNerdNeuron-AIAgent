@@ -23,10 +23,14 @@ if [ -n "${1:-}" ]; then
   OTP_ARG="--otp=$1"
 fi
 
-# pnpm (not npm) — npm publish ignores the publishConfig main/types/exports
-# overrides, shipping src/ entry points that aren't in the tarball.
+# Pack with pnpm (applies the publishConfig main/types/exports overrides so the
+# tarball points at dist/), then publish the tarball with npm — npm's classic
+# --otp flag also accepts 2FA recovery codes and works non-interactively,
+# unlike pnpm publish which insists on an interactive browser flow.
 npm run build
+TARBALL="$(mktemp -d)/package.tgz"
+pnpm pack --out "$TARBALL" >/dev/null
 # shellcheck disable=SC2086
-pnpm publish --no-git-checks --access public $OTP_ARG
+npm publish "$TARBALL" --access public $OTP_ARG
 
 echo "Published $(node -p "require('./package.json').name")@$(node -p "require('./package.json').version")"

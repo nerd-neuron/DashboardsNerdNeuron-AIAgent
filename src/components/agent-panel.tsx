@@ -3,8 +3,18 @@
 import {
   Button,
   Chat,
+  ChatEmptyState,
+  ChatEmptyStateDescription,
+  ChatEmptyStateIcon,
+  ChatEmptyStateTitle,
+  ChatHeader,
+  ChatHeaderActions,
+  ChatHeaderAvatar,
+  ChatHeaderTitle,
   ChatInput,
   ChatMessages,
+  ChatSuggestion,
+  ChatSuggestions,
   ChatTypingIndicator,
   cn,
   Tooltip,
@@ -15,7 +25,6 @@ import {
   HistoryIcon,
   Maximize2Icon,
   Minimize2Icon,
-  SparklesIcon,
   SquarePenIcon,
   Trash2Icon,
   XIcon,
@@ -85,19 +94,18 @@ export function AgentPanel({
       data-slot="agent-panel"
     >
       {/* Header */}
-      <div className="flex shrink-0 items-center gap-1 border-border border-b px-3 py-2">
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
-            <SparklesIcon className="size-4" />
-          </span>
-          <div className="min-w-0">
+      <ChatHeader>
+        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+          <ChatHeaderAvatar />
+          <ChatHeaderTitle>
             <div className="truncate font-medium text-sm">{agentName}</div>
             {config.tagline ? (
               <div className="truncate text-muted-foreground text-xs">{config.tagline}</div>
             ) : null}
-          </div>
+          </ChatHeaderTitle>
         </div>
 
+        <ChatHeaderActions>
         <Tooltip>
           <TooltipTrigger
             render={
@@ -154,7 +162,8 @@ export function AgentPanel({
         <Button aria-label="Close" onClick={onClose} size="icon-sm" variant="ghost">
           <XIcon />
         </Button>
-      </div>
+        </ChatHeaderActions>
+      </ChatHeader>
 
       {view === "history" ? (
         <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-2">
@@ -198,30 +207,27 @@ export function AgentPanel({
         <Chat>
           <ChatMessages className={cn(agentMode && "mx-auto w-full max-w-3xl")}>
             {chat.messages.length === 0 && !chat.sending ? (
-              <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-                <span className="flex size-12 items-center justify-center rounded-full bg-primary/10 text-primary">
-                  <SparklesIcon className="size-6" />
-                </span>
+              <ChatEmptyState>
+                <ChatEmptyStateIcon />
                 <div>
-                  <p className="font-medium text-sm">Hi! I'm {agentName}.</p>
-                  <p className="mt-1 text-muted-foreground text-sm">
+                  <ChatEmptyStateTitle>Hi! I'm {agentName}.</ChatEmptyStateTitle>
+                  <ChatEmptyStateDescription className="mt-1">
                     Ask me anything about your data — I can look things up and take actions
                     (with your approval).
-                  </p>
+                  </ChatEmptyStateDescription>
                 </div>
-                <div className="flex flex-col gap-2">
-                  {suggestions.slice(0, 3).map((suggestion) => (
-                    <Button
+                <ChatSuggestions>
+                  {suggestions.slice(0, 4).map((suggestion, index) => (
+                    <ChatSuggestion
+                      index={index}
                       key={suggestion}
                       onClick={() => handleSubmit(suggestion)}
-                      size="sm"
-                      variant="outline"
                     >
                       {suggestion}
-                    </Button>
+                    </ChatSuggestion>
                   ))}
-                </div>
-              </div>
+                </ChatSuggestions>
+              </ChatEmptyState>
             ) : (
               <>
                 {chat.messages.map((message) => (
@@ -250,7 +256,7 @@ export function AgentPanel({
           ) : null}
 
           <ChatInput
-            className={cn(agentMode && "mx-auto w-full max-w-3xl border-t-0")}
+            className={cn(agentMode && "mx-auto w-full max-w-3xl")}
             disabled={busy || chat.pendingApprovals.length > 0}
             onSubmit={handleSubmit}
             onValueChange={setDraft}

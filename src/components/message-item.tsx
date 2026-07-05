@@ -3,10 +3,11 @@
 import {
   ChatMessage,
   ChatMessageBubble,
+  ChatToolChip,
   DataTablePaged,
   Markdown,
 } from "@cntyclub/ui-react";
-import { CheckCircle2Icon, WrenchIcon } from "lucide-react";
+import { CheckIcon, WrenchIcon } from "lucide-react";
 import * as React from "react";
 
 import type { AgentMessage } from "../types";
@@ -36,13 +37,9 @@ export function MessageItem({ message }: { message: AgentMessage }) {
           </ChatMessageBubble>
         ) : null}
         {requestedTools.map((toolCall) => (
-          <div
-            className="flex items-center gap-1.5 px-1 text-muted-foreground text-xs"
-            key={toolCall.id ?? toolCall.name}
-          >
-            <WrenchIcon className="size-3" />
+          <ChatToolChip icon={<WrenchIcon />} key={toolCall.id ?? toolCall.name}>
             Using {humanizeToolName(toolCall.name ?? "tool")}…
-          </div>
+          </ChatToolChip>
         ))}
       </ChatMessage>
     );
@@ -68,10 +65,9 @@ export function MessageItem({ message }: { message: AgentMessage }) {
           </div>
         ))
       ) : (
-        <div className="flex items-center gap-1.5 px-1 text-muted-foreground text-xs">
-          <CheckCircle2Icon className="size-3" />
+        <ChatToolChip icon={<CheckIcon />}>
           {humanizeToolName(message.tool_name ?? "tool")} finished
-        </div>
+        </ChatToolChip>
       )}
     </ChatMessage>
   );

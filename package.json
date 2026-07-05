@@ -30,11 +30,11 @@
     "README.md"
   ],
   "scripts": {
-    "build": "tsup",
+    "build": "tsup && tsc -p tsconfig.build.json",
     "dev": "tsup --watch",
     "typecheck": "tsc --noEmit",
     "clean": "rm -rf dist",
-    "prepublishOnly": "tsup",
+    "prepublishOnly": "tsup && tsc -p tsconfig.build.json",
     "gen:api": "openapi-typescript api-spec/agent-mode-api.yaml -o src/api/schema.ts"
   },
   "dependencies": {

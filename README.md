@@ -84,6 +84,32 @@ export function DashboardAgent() {
 `pages` + `navigate` power **page-follow**: in popup mode, when the agent uses a tool
 that maps to a page, the host app navigates there while the chat shows the same data.
 
+## API schema (OpenAPI)
+
+The backend publishes a dedicated, scoped OpenAPI document for Agent Mode:
+
+- **Schema**: `GET {API_BASE}/agent-mode/schema/` (YAML)
+- **Swagger UI**: `{API_BASE}/agent-mode/docs/`
+
+This repo vendors that document at [`api-spec/agent-mode-api.yaml`](api-spec/agent-mode-api.yaml)
+and generates TypeScript types from it into `src/api/schema.ts` (committed). All wire
+types in `src/types.ts` derive from the generated schema, so the client cannot drift
+from the backend contract silently.
+
+**Update workflow** when the backend API changes:
+
+```bash
+curl https://api.country.club/agent-mode/schema/ -o api-spec/agent-mode-api.yaml
+pnpm gen:api        # regenerates src/api/schema.ts
+pnpm typecheck      # surfaces any breaking contract changes immediately
+```
+
+Consumers can also import the full typed surface for their own tooling:
+
+```ts
+import type { AgentModePaths, AgentModeComponents, AgentModeOperations } from "@cntyclub/agent-react";
+```
+
 ## Exports
 
 - `AgentWidget` — the complete widget (launcher + popup + fullscreen Agent Mode).

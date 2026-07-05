@@ -1,6 +1,6 @@
 {
   "name": "@cntyclub/agent-react",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Embeddable AI agent chat widget for Country Club dashboards — floating button, popup panel, fullscreen Agent Mode, MCP tool approvals, and paginated result tables. Built exclusively on @cntyclub/ui-react.",
   "type": "module",
   "sideEffects": false,
@@ -34,7 +34,8 @@
     "dev": "tsup --watch",
     "typecheck": "tsc --noEmit",
     "clean": "rm -rf dist",
-    "prepublishOnly": "tsup"
+    "prepublishOnly": "tsup",
+    "gen:api": "openapi-typescript api-spec/agent-mode-api.yaml -o src/api/schema.ts"
   },
   "dependencies": {
     "lucide-react": "^0.561.0"
@@ -48,6 +49,7 @@
     "@cntyclub/ui-react": "link:../DashboardsCountryClub-UIKit/packages/ui-react",
     "@types/react": "^19.2.13",
     "@types/react-dom": "^19.2.3",
+    "openapi-typescript": "^7.13.0",
     "react": "^19.2.5",
     "react-dom": "^19.2.5",
     "tsup": "^8.5.1",

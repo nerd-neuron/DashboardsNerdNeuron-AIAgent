@@ -11,8 +11,11 @@ export { defineAgentConfig } from "./config";
 export type {
   AgentConfig,
   AgentMessage,
+  AgentModeSchemas,
   AgentPageMapping,
   AgentPublicConfig,
+  ApprovalRequest,
+  ChatRequest,
   ChatResponse,
   ConversationSummary,
   MessageBlock,
@@ -20,6 +23,12 @@ export type {
   TableBlock,
   ToolCallInfo,
 } from "./types";
+// Full OpenAPI surface (paths/operations/components) for advanced consumers.
+export type {
+  components as AgentModeComponents,
+  operations as AgentModeOperations,
+  paths as AgentModePaths,
+} from "./api/schema";
 export {
   useAgentChat,
   type AgentChatActions,

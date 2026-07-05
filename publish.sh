@@ -23,8 +23,10 @@ if [ -n "${1:-}" ]; then
   OTP_ARG="--otp=$1"
 fi
 
+# pnpm (not npm) — npm publish ignores the publishConfig main/types/exports
+# overrides, shipping src/ entry points that aren't in the tarball.
 npm run build
 # shellcheck disable=SC2086
-npm publish --access public $OTP_ARG
+pnpm publish --no-git-checks --access public $OTP_ARG
 
 echo "Published $(node -p "require('./package.json').name")@$(node -p "require('./package.json').version")"

@@ -1,0 +1,347 @@
+openapi: 3.0.3
+info:
+  title: Country Club Agent Mode API
+  version: 1.0.0
+  description: 'Widget-facing API for embeddable AI agents. Every request requires
+    the user''s Country Club JWT (Authorization: Bearer) plus the agent client_id
+    as a query parameter; the calling page''s Origin must be on the agent''s allowed-domains
+    list. Consumed by @cntyclub/agent-react.'
+paths:
+  /agent-mode/approvals/{call_id}/resolve/:
+    post:
+      operationId: agent_approval_resolve
+      description: Approve or decline a pending write-tool call.
+      summary: Resolve a pending agent action
+      parameters:
+      - in: path
+        name: call_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - Agent Mode
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApprovalRequestRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ApprovalRequestRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ApprovalRequestRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentChatResponse'
+          description: ''
+  /agent-mode/chat/:
+    post:
+      operationId: agent_chat_send
+      description: Sends a user message to the agent identified by client_id. Read-only
+        MCP tools run automatically; write tools come back as pending approvals the
+        user must resolve.
+      summary: Chat with an agent
+      tags:
+      - Agent Mode
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatRequestRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ChatRequestRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ChatRequestRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentChatResponse'
+          description: ''
+  /agent-mode/config/:
+    get:
+      operationId: agent_config_get
+      description: 'Widget bootstrap: safe agent display config for the resolved client_id.'
+      summary: Get agent widget config
+      tags:
+      - Agent Mode
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentPublicConfig'
+          description: ''
+  /agent-mode/conversations/:
+    get:
+      operationId: agent_conversations_list
+      description: List the calling user's conversations with an agent.
+      summary: List my conversations
+      tags:
+      - Agent Mode
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentConversationsResponse'
+          description: ''
+  /agent-mode/conversations/{conversation_id}/:
+    get:
+      operationId: agent_conversation_get
+      description: Fetch or delete one of the calling user's conversations.
+      summary: Get conversation messages
+      parameters:
+      - in: path
+        name: conversation_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - Agent Mode
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentConversationDetailResponse'
+          description: ''
+    delete:
+      operationId: agent_conversation_delete
+      description: Fetch or delete one of the calling user's conversations.
+      summary: Delete a conversation
+      parameters:
+      - in: path
+        name: conversation_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - Agent Mode
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
+components:
+  schemas:
+    AgentChatMessage:
+      type: object
+      description: One chat message as returned by Agent Mode endpoints (wire format).
+      properties:
+        id:
+          type: string
+          format: uuid
+        role:
+          enum:
+          - user
+          - assistant
+          - tool
+          type: string
+          description: |-
+            * `user` - user
+            * `assistant` - assistant
+            * `tool` - tool
+          x-spec-enum-id: 1c5912590a81e94d
+        content:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        blocks:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+          description: 'Structured UI blocks. Table blocks: {type:''table'', tool_name,
+            columns[], rows[], row_count, truncated?, pagination?}.'
+        tool_calls:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+          description: 'Assistant messages only: tools the assistant requested ({id,
+            name, arguments}).'
+        tool_name:
+          type: string
+        tool_call_id:
+          type: string
+      required:
+      - content
+      - created_at
+      - id
+      - role
+    AgentChatResponse:
+      type: object
+      description: Response of the chat and approval-resolve endpoints.
+      properties:
+        status:
+          enum:
+          - success
+          - error
+          type: string
+          description: |-
+            * `success` - success
+            * `error` - error
+          x-spec-enum-id: 524039fe1b97044c
+        message:
+          type: string
+          description: Human-readable error detail when status=error.
+        conversation_id:
+          type: string
+          format: uuid
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/AgentChatMessage'
+          description: New messages created by this call, in order.
+        pending_approvals:
+          type: array
+          items:
+            $ref: '#/components/schemas/PendingApproval'
+      required:
+      - status
+    AgentConversationDetailResponse:
+      type: object
+      description: Response of GET /agent-mode/conversations/<id>/.
+      properties:
+        conversation:
+          $ref: '#/components/schemas/ConversationList'
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/AgentChatMessage'
+        pending_approvals:
+          type: array
+          items:
+            $ref: '#/components/schemas/PendingApproval'
+      required:
+      - conversation
+      - messages
+      - pending_approvals
+    AgentConversationsResponse:
+      type: object
+      description: Response of GET /agent-mode/conversations/.
+      properties:
+        conversations:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConversationList'
+      required:
+      - conversations
+    AgentPublicConfig:
+      type: object
+      description: Widget bootstrap config — safe, non-sensitive fields only.
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        has_mcp:
+          type: boolean
+        is_public:
+          type: boolean
+      required:
+      - description
+      - has_mcp
+      - is_public
+      - name
+    ApprovalRequestRequest:
+      type: object
+      description: Input for POST /agent-mode/approvals/<id>/resolve/.
+      properties:
+        client_id:
+          type: string
+          minLength: 1
+          maxLength: 64
+        approve:
+          type: boolean
+      required:
+      - approve
+      - client_id
+    ChatRequestRequest:
+      type: object
+      description: Input for POST /agent-mode/chat/.
+      properties:
+        client_id:
+          type: string
+          minLength: 1
+          maxLength: 64
+        message:
+          type: string
+          minLength: 1
+          maxLength: 8000
+        conversation_id:
+          type: string
+          format: uuid
+          nullable: true
+      required:
+      - client_id
+      - message
+    ConversationList:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        title:
+          type: string
+          description: Derived from the first user message.
+          maxLength: 255
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+    PendingApproval:
+      type: object
+      description: A write-tool call waiting for the user's explicit approval.
+      properties:
+        id:
+          type: string
+          format: uuid
+        tool_name:
+          type: string
+        arguments:
+          type: object
+          additionalProperties: {}
+          description: Stored arguments that will be executed verbatim on approval.
+        created_at:
+          type: string
+          format: date-time
+      required:
+      - arguments
+      - created_at
+      - id
+      - tool_name
+  securitySchemes:
+    jwtAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

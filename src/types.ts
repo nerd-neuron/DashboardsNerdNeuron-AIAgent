@@ -1,3 +1,13 @@
+import type { components } from "./api/schema";
+
+/**
+ * All wire types derive from the generated OpenAPI schema (src/api/schema.ts,
+ * generated from api-spec/agent-mode-api.yaml — the backend's
+ * /agent-mode/schema/ document). Regenerate with `pnpm gen:api` after updating
+ * the spec; see the README for the full update workflow.
+ */
+export type AgentModeSchemas = components["schemas"];
+
 /** A structured UI block attached to a message (currently: result tables). */
 export interface TableBlock {
   type: "table";
@@ -17,45 +27,29 @@ export interface ToolCallInfo {
   arguments?: Record<string, unknown>;
 }
 
-export interface AgentMessage {
-  id: string;
-  role: "user" | "assistant" | "tool";
-  content: string;
-  created_at: string;
+/**
+ * One chat message. Wire shape from the schema; `blocks`/`tool_calls` are
+ * JSON fields on the wire, narrowed here to their documented structures.
+ */
+export interface AgentMessage
+  extends Omit<AgentModeSchemas["AgentChatMessage"], "blocks" | "tool_calls"> {
   blocks?: MessageBlock[];
   tool_calls?: ToolCallInfo[];
-  tool_name?: string;
-  tool_call_id?: string;
 }
 
-export interface PendingApproval {
-  id: string;
-  tool_name: string;
-  arguments: Record<string, unknown>;
-  created_at: string;
-}
+export type PendingApproval = AgentModeSchemas["PendingApproval"];
 
-export interface ConversationSummary {
-  id: string;
-  title: string;
-  created_at: string;
-  updated_at: string;
-}
+export type ConversationSummary = Required<AgentModeSchemas["ConversationList"]>;
 
-export interface AgentPublicConfig {
-  name: string;
-  description: string;
-  has_mcp: boolean;
-  is_public: boolean;
-}
+export type AgentPublicConfig = AgentModeSchemas["AgentPublicConfig"];
 
-export interface ChatResponse {
-  status: "success" | "error";
-  message?: string;
-  conversation_id?: string;
+/** Response of the chat and approval-resolve endpoints. */
+export interface ChatResponse extends Omit<AgentModeSchemas["AgentChatResponse"], "messages"> {
   messages?: AgentMessage[];
-  pending_approvals?: PendingApproval[];
 }
+
+export type ChatRequest = AgentModeSchemas["ChatRequestRequest"];
+export type ApprovalRequest = AgentModeSchemas["ApprovalRequestRequest"];
 
 /** Maps MCP tools to a page in the host app so the agent can navigate alongside chat. */
 export interface AgentPageMapping {

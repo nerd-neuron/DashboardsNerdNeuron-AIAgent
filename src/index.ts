@@ -9,6 +9,7 @@ export { AgentWidget, type AgentWidgetProps } from "./components/agent-widget";
 export { DocumentCard } from "./components/document-card";
 export { MessageItem } from "./components/message-item";
 export { TaskChecklist } from "./components/task-checklist";
+export { ThinkingIndicator, type ThinkingIndicatorProps } from "./components/thinking-indicator";
 export { ToolActivityGroup, type ToolActivityGroupProps } from "./components/tool-activity-group";
 export { ToolApprovalCard, type ToolApprovalCardProps } from "./components/tool-approval-card";
 export { defineAgentConfig } from "./config";

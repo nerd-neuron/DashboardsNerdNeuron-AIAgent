@@ -15,7 +15,6 @@ import {
   ChatMessages,
   ChatSuggestion,
   ChatSuggestions,
-  ChatTypingIndicator,
   cn,
   Tooltip,
   TooltipContent,
@@ -38,6 +37,7 @@ import type { AgentChatActions, AgentChatState } from "../use-agent-chat";
 import type { AgentConfig } from "../types";
 import { AgentComposer } from "./agent-composer";
 import { MessageItem } from "./message-item";
+import { ThinkingIndicator } from "./thinking-indicator";
 import { ToolActivityGroup } from "./tool-activity-group";
 import { ToolApprovalCard } from "./tool-approval-card";
 
@@ -326,7 +326,7 @@ export function AgentPanel({
                     resolving={chat.resolvingApprovalId === approval.id}
                   />
                 ))}
-                {busy ? <ChatTypingIndicator /> : null}
+                {busy ? <ThinkingIndicator /> : null}
               </>
             )}
           </ChatMessages>

@@ -11,6 +11,28 @@ import type {
   PendingApproval,
 } from "./types";
 
+/** Prefix marking a locally-added user message not yet echoed back by the server. */
+const OPTIMISTIC_ID_PREFIX = "optimistic-";
+
+let optimisticCounter = 0;
+
+function buildOptimisticUserMessage(text: string, files?: File[]): AgentMessage {
+  optimisticCounter += 1;
+  const attachments = (files ?? []).map((file, index) => ({
+    id: `${OPTIMISTIC_ID_PREFIX}att-${optimisticCounter}-${index}`,
+    filename: file.name,
+    format: file.name.split(".").pop()?.toLowerCase() ?? "file",
+    size_bytes: file.size,
+  }));
+  return {
+    id: `${OPTIMISTIC_ID_PREFIX}${optimisticCounter}`,
+    role: "user",
+    content: text,
+    created_at: new Date().toISOString(),
+    ...(attachments.length ? { attachments } : {}),
+  } as AgentMessage;
+}
+
 export interface AgentChatState {
   agentInfo: AgentPublicConfig | null;
   conversationId: string | null;
@@ -86,9 +108,12 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
       if (response.conversation_id) setConversationId(response.conversation_id);
       if (response.messages?.length) {
         setMessages((current) => {
-          const seen = new Set(current.map((message) => message.id));
+          // Drop optimistic placeholders; the server now returns the real
+          // persisted user message (with its real id) alongside the reply.
+          const settled = current.filter((message) => !message.id.startsWith(OPTIMISTIC_ID_PREFIX));
+          const seen = new Set(settled.map((message) => message.id));
           const fresh = response.messages?.filter((message) => !seen.has(message.id)) ?? [];
-          return [...current, ...fresh];
+          return [...settled, ...fresh];
         });
       }
       setPendingApprovals(response.pending_approvals ?? []);
@@ -105,6 +130,9 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
       if (!text.trim() && !(files && files.length)) return;
       setSending(true);
       setError(null);
+      // Show the user's message immediately (then the typing indicator), rather
+      // than waiting for the whole tool loop to finish before it appears.
+      setMessages((current) => [...current, buildOptimisticUserMessage(text, files)]);
       try {
         const response = await client.sendMessage(text, conversationId, files);
         applyResponse(response);

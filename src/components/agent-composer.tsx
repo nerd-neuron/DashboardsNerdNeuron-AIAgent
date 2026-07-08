@@ -114,7 +114,7 @@ export function AgentComposer({
               />
               <Button
                 aria-label="Attach files"
-                className="shrink-0"
+                className="shrink-0 self-center"
                 disabled={disabled}
                 onClick={() => inputRef.current?.click()}
                 size="icon-sm"

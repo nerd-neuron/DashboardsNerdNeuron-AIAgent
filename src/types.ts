@@ -19,7 +19,45 @@ export interface TableBlock {
   pagination?: Record<string, unknown>;
 }
 
-export type MessageBlock = TableBlock;
+export type DocumentFormat = "csv" | "txt" | "md" | "docx" | "pdf";
+
+/** A file the agent generated for the user to preview and download. */
+export interface DocumentBlock {
+  type: "document";
+  document_id: string;
+  filename: string;
+  format: DocumentFormat;
+  title?: string;
+  size_bytes?: number;
+  download_url?: string | null;
+  /** First chunk of the generated content, for the in-chat preview. */
+  preview?: string;
+  preview_truncated?: boolean;
+}
+
+export type TaskStatus = "pending" | "in_progress" | "done";
+
+export interface TaskItem {
+  title: string;
+  status: TaskStatus;
+}
+
+/** A read-only checklist of the steps the agent is working through. */
+export interface TasksBlock {
+  type: "tasks";
+  tasks: TaskItem[];
+}
+
+export type MessageBlock = TableBlock | DocumentBlock | TasksBlock;
+
+/** A text file the user uploaded, as summarized on their message. */
+export interface AttachmentInfo {
+  id: string;
+  filename: string;
+  format: string;
+  size_bytes?: number;
+  char_count?: number;
+}
 
 export interface ToolCallInfo {
   id?: string;
@@ -35,6 +73,10 @@ export interface AgentMessage
   extends Omit<AgentModeSchemas["AgentChatMessage"], "blocks" | "tool_calls"> {
   blocks?: MessageBlock[];
   tool_calls?: ToolCallInfo[];
+  /** Tool messages only: capped, pretty-printed raw result for the JSON detail view. */
+  result?: string;
+  /** User messages only: files uploaded with this message. */
+  attachments?: AttachmentInfo[];
 }
 
 export type PendingApproval = AgentModeSchemas["PendingApproval"];
@@ -50,6 +92,47 @@ export interface ChatResponse extends Omit<AgentModeSchemas["AgentChatResponse"]
 
 export type ChatRequest = AgentModeSchemas["ChatRequestRequest"];
 export type ApprovalRequest = AgentModeSchemas["ApprovalRequestRequest"];
+
+/** One "key: value" fact shown inside a tool/approval card. */
+export interface ToolCallDetail {
+  label: string;
+  value: string;
+}
+
+/**
+ * A human-readable description of a tool call, used to render approval prompts
+ * and the tool-activity log in plain language instead of raw arguments.
+ *
+ * Return this from {@link AgentConfig.describeToolCall} to turn e.g.
+ * `target_company_tags_apply({name:"Potential-Fit", company_id:"861a…"})`
+ * into "Tag Acme Corp as 'Potential-Fit'".
+ */
+export interface ToolCallDescription {
+  /** Short verb-phrase title, e.g. "Tag a company" or "Create product". */
+  title?: string;
+  /** One-line sentence describing exactly what will happen, in the user's terms. */
+  summary?: string;
+  /**
+   * Structured facts to show under the summary. When omitted the widget derives
+   * them from the arguments (hiding technical keys like ids, keys, and slugs).
+   */
+  details?: ToolCallDetail[];
+  /**
+   * Set false to keep the auto-derived argument facts hidden even when you
+   * provide no `details` (e.g. the summary already says everything). Default true.
+   */
+  showDerivedDetails?: boolean;
+}
+
+/**
+ * Describes a tool call in plain language for approval prompts and the tool log.
+ * Receives the MCP tool name and its arguments; return `null`/`undefined` to
+ * fall back to the widget's default (humanized name + non-technical arguments).
+ */
+export type DescribeToolCall = (
+  toolName: string,
+  args: Record<string, unknown>,
+) => ToolCallDescription | null | undefined;
 
 /** Maps MCP tools to a page in the host app so the agent can navigate alongside chat. */
 export interface AgentPageMapping {
@@ -84,6 +167,25 @@ export interface AgentConfig {
   navigate?: (path: string) => void;
   /** Tool → page mappings used for page-follow navigation and hints. */
   pages?: AgentPageMapping[];
+  /**
+   * Turn raw tool calls into plain-language descriptions for approval prompts
+   * and the tool-activity log. Without it the widget still hides technical
+   * arguments (ids, keys, slugs, UUIDs) and humanizes the tool name, but this
+   * hook lets each dashboard say exactly what an action means to its users.
+   */
+  describeToolCall?: DescribeToolCall;
+  /**
+   * File-upload behaviour. Only text formats are ever accepted (the model
+   * cannot read images). Defaults: enabled, 5 MB max, `.txt/.md/.csv/.tsv/.docx`.
+   */
+  fileUpload?: {
+    /** Set false to hide the attach button and disable drag-and-drop. Default true. */
+    enabled?: boolean;
+    /** Max size per file in MB. Default 5. */
+    maxSizeMb?: number;
+    /** Accepted file extensions (with leading dot). Overrides the default text set. */
+    accept?: string[];
+  };
   /** Widget appearance tweaks. All styling comes from the host's UI-kit theme tokens. */
   appearance?: {
     /** Floating button position. Default: "bottom-right". */

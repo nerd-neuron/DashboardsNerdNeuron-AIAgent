@@ -3,11 +3,31 @@
 // app's design tokens (light/dark follows the dashboard automatically).
 
 export { AgentApiClient, AgentApiError } from "./api-client";
+export { AgentComposer, type AgentComposerProps } from "./components/agent-composer";
 export { AgentPanel, type AgentPanelProps } from "./components/agent-panel";
 export { AgentWidget, type AgentWidgetProps } from "./components/agent-widget";
+export { DocumentCard } from "./components/document-card";
 export { MessageItem } from "./components/message-item";
+export { TaskChecklist } from "./components/task-checklist";
+export { ToolActivityGroup, type ToolActivityGroupProps } from "./components/tool-activity-group";
 export { ToolApprovalCard, type ToolApprovalCardProps } from "./components/tool-approval-card";
 export { defineAgentConfig } from "./config";
+export {
+  acceptAttribute,
+  acceptedExtensions,
+  DEFAULT_ACCEPT,
+  fileUploadEnabled,
+  formatBytes,
+  validateFile,
+} from "./file-support";
+export { groupMessages, type RenderItem, type ToolStep } from "./message-group";
+export {
+  deriveDetails,
+  humanizeToolName,
+  resolveToolPresentation,
+  type ResolvedToolPresentation,
+} from "./tool-presentation";
+export { useAlwaysApprove, type AlwaysApproveStore } from "./use-always-approve";
 export type {
   AgentConfig,
   AgentMessage,
@@ -15,12 +35,21 @@ export type {
   AgentPageMapping,
   AgentPublicConfig,
   ApprovalRequest,
+  AttachmentInfo,
   ChatRequest,
   ChatResponse,
   ConversationSummary,
+  DescribeToolCall,
+  DocumentBlock,
+  DocumentFormat,
   MessageBlock,
   PendingApproval,
   TableBlock,
+  TaskItem,
+  TasksBlock,
+  TaskStatus,
+  ToolCallDescription,
+  ToolCallDetail,
   ToolCallInfo,
 } from "./types";
 // Full OpenAPI surface (paths/operations/components) for advanced consumers.

@@ -7,11 +7,11 @@ import {
   ChatEmptyStateDescription,
   ChatEmptyStateIcon,
   ChatEmptyStateTitle,
+  ChatMessage,
   ChatHeader,
   ChatHeaderActions,
   ChatHeaderAvatar,
   ChatHeaderTitle,
-  ChatInput,
   ChatMessages,
   ChatSuggestion,
   ChatSuggestions,
@@ -27,13 +27,18 @@ import {
   Minimize2Icon,
   SquarePenIcon,
   Trash2Icon,
+  UploadCloudIcon,
   XIcon,
 } from "lucide-react";
 import * as React from "react";
 
+import { acceptAttribute, fileUploadEnabled, validateFile } from "../file-support";
+import { groupMessages } from "../message-group";
 import type { AgentChatActions, AgentChatState } from "../use-agent-chat";
 import type { AgentConfig } from "../types";
+import { AgentComposer } from "./agent-composer";
 import { MessageItem } from "./message-item";
+import { ToolActivityGroup } from "./tool-activity-group";
 import { ToolApprovalCard } from "./tool-approval-card";
 
 export interface AgentPanelProps {
@@ -45,6 +50,8 @@ export interface AgentPanelProps {
   canToggleAgentMode: boolean;
   onToggleAgentMode: () => void;
   onClose: () => void;
+  /** Remember a write tool and auto-approve its future prompts. */
+  onAlwaysApprove: (toolName: string) => void;
   className?: string;
 }
 
@@ -58,24 +65,81 @@ export function AgentPanel({
   chat,
   className,
   config,
+  onAlwaysApprove,
   onClose,
   onToggleAgentMode,
 }: AgentPanelProps) {
   const [draft, setDraft] = React.useState("");
   const [view, setView] = React.useState<"chat" | "history">("chat");
+  const [files, setFiles] = React.useState<File[]>([]);
+  const [uploadError, setUploadError] = React.useState<string | null>(null);
+  const [dragging, setDragging] = React.useState(false);
+  const dragDepth = React.useRef(0);
 
   const agentName = config.agentName ?? chat.agentInfo?.name ?? "Assistant";
+  const uploadEnabled = fileUploadEnabled(config);
   const suggestions = config.suggestions ?? [
     "What can you help me with?",
     "Give me a quick summary of my data.",
   ];
 
+  const addFiles = React.useCallback(
+    (incoming: File[]) => {
+      const accepted: File[] = [];
+      let rejection: string | null = null;
+      for (const file of incoming) {
+        const error = validateFile(config, file);
+        if (error) {
+          rejection = error;
+          continue;
+        }
+        accepted.push(file);
+      }
+      setUploadError(rejection);
+      if (accepted.length) setFiles((current) => [...current, ...accepted].slice(0, 10));
+    },
+    [config],
+  );
+
+  const removeFile = React.useCallback((index: number) => {
+    setFiles((current) => current.filter((_, i) => i !== index));
+  }, []);
+
   const handleSubmit = React.useCallback(
     (text: string) => {
+      const staged = files;
       setDraft("");
-      void chat.send(text);
+      setFiles([]);
+      setUploadError(null);
+      void chat.send(text, staged);
     },
-    [chat],
+    [chat, files],
+  );
+
+  // ----- drag-and-drop file upload -----
+  const onDragEnter = React.useCallback(
+    (event: React.DragEvent) => {
+      if (!uploadEnabled || !event.dataTransfer?.types?.includes("Files")) return;
+      dragDepth.current += 1;
+      setDragging(true);
+    },
+    [uploadEnabled],
+  );
+  const onDragLeave = React.useCallback((event: React.DragEvent) => {
+    if (!event.dataTransfer?.types?.includes("Files")) return;
+    dragDepth.current = Math.max(0, dragDepth.current - 1);
+    if (dragDepth.current === 0) setDragging(false);
+  }, []);
+  const onDrop = React.useCallback(
+    (event: React.DragEvent) => {
+      if (!uploadEnabled) return;
+      event.preventDefault();
+      dragDepth.current = 0;
+      setDragging(false);
+      const dropped = Array.from(event.dataTransfer?.files ?? []);
+      if (dropped.length) addFiles(dropped);
+    },
+    [addFiles, uploadEnabled],
   );
 
   const openHistory = React.useCallback(() => {
@@ -88,11 +152,24 @@ export function AgentPanel({
   return (
     <div
       className={cn(
-        "flex min-h-0 flex-col overflow-hidden bg-background text-foreground",
+        "relative flex min-h-0 flex-col overflow-hidden bg-background text-foreground",
         className,
       )}
       data-slot="agent-panel"
+      onDragEnter={onDragEnter}
+      onDragLeave={onDragLeave}
+      onDragOver={uploadEnabled ? (event) => event.preventDefault() : undefined}
+      onDrop={onDrop}
     >
+      {dragging && view === "chat" ? (
+        <div className="pointer-events-none absolute inset-0 z-40 flex flex-col items-center justify-center gap-2 bg-background/85 backdrop-blur-sm">
+          <div className="flex flex-col items-center gap-2 rounded-2xl border-2 border-primary/40 border-dashed px-8 py-6 text-center">
+            <UploadCloudIcon className="size-8 text-primary" />
+            <div className="font-medium text-sm">Drop text files to attach</div>
+            <div className="text-muted-foreground text-xs">{acceptAttribute(config).replaceAll(",", " · ")}</div>
+          </div>
+        </div>
+      ) : null}
       {/* Header */}
       <ChatHeader>
         <div className="flex min-w-0 flex-1 items-center gap-2.5">
@@ -230,13 +307,21 @@ export function AgentPanel({
               </ChatEmptyState>
             ) : (
               <>
-                {chat.messages.map((message) => (
-                  <MessageItem key={message.id} message={message} />
-                ))}
+                {groupMessages(chat.messages).map((item) =>
+                  item.kind === "tool-activity" ? (
+                    <ChatMessage from="assistant" key={item.key}>
+                      <ToolActivityGroup describeToolCall={config.describeToolCall} steps={item.steps} />
+                    </ChatMessage>
+                  ) : (
+                    <MessageItem key={item.key} message={item.message} />
+                  ),
+                )}
                 {chat.pendingApprovals.map((approval) => (
                   <ToolApprovalCard
                     approval={approval}
+                    describeToolCall={config.describeToolCall}
                     key={approval.id}
+                    onAlwaysApprove={onAlwaysApprove}
                     onResolve={(callId, approve) => void chat.resolveApproval(callId, approve)}
                     resolving={chat.resolvingApprovalId === approval.id}
                   />
@@ -246,18 +331,29 @@ export function AgentPanel({
             )}
           </ChatMessages>
 
-          {chat.error ? (
+          {chat.error || uploadError ? (
             <div className="mx-3 mb-1 flex items-center justify-between gap-2 rounded-lg bg-destructive/10 px-3 py-2 text-destructive text-xs">
-              <span className="min-w-0 truncate">{chat.error}</span>
-              <button className="shrink-0 cursor-pointer font-medium" onClick={chat.clearError} type="button">
+              <span className="min-w-0 truncate">{chat.error ?? uploadError}</span>
+              <button
+                className="shrink-0 cursor-pointer font-medium"
+                onClick={() => {
+                  chat.clearError();
+                  setUploadError(null);
+                }}
+                type="button"
+              >
                 Dismiss
               </button>
             </div>
           ) : null}
 
-          <ChatInput
+          <AgentComposer
+            acceptAttribute={acceptAttribute(config)}
             className={cn(agentMode && "mx-auto w-full max-w-3xl")}
             disabled={busy || chat.pendingApprovals.length > 0}
+            files={files}
+            onPickFiles={uploadEnabled ? addFiles : undefined}
+            onRemoveFile={removeFile}
             onSubmit={handleSubmit}
             onValueChange={setDraft}
             placeholder={

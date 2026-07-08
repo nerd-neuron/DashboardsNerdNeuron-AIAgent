@@ -23,7 +23,7 @@ export interface AgentChatState {
 }
 
 export interface AgentChatActions {
-  send: (text: string) => Promise<void>;
+  send: (text: string, files?: File[]) => Promise<void>;
   resolveApproval: (callId: string, approve: boolean) => Promise<void>;
   newChat: () => void;
   openConversation: (conversationId: string) => Promise<void>;
@@ -100,12 +100,13 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
   );
 
   const send = React.useCallback(
-    async (text: string) => {
+    async (text: string, files?: File[]) => {
       if (sending) return;
+      if (!text.trim() && !(files && files.length)) return;
       setSending(true);
       setError(null);
       try {
-        const response = await client.sendMessage(text, conversationId);
+        const response = await client.sendMessage(text, conversationId, files);
         applyResponse(response);
       } catch (err) {
         handleFailure(err);

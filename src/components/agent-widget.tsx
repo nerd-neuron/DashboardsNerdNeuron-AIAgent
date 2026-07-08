@@ -6,6 +6,7 @@ import * as React from "react";
 
 import type { AgentConfig, AgentMessage } from "../types";
 import { useAgentChat } from "../use-agent-chat";
+import { useAlwaysApprove } from "../use-always-approve";
 import { AgentPanel } from "./agent-panel";
 
 export interface AgentWidgetProps {
@@ -47,6 +48,18 @@ export function AgentWidget({ config, onOpenChange, open: controlledOpen }: Agen
   const fullscreen = !isDesktop || agentMode;
 
   const chat = useAgentChat(config);
+  const alwaysApprove = useAlwaysApprove(config.clientId);
+
+  // ----- auto-approve trusted write tools -----
+  // When the user has chosen "Always approve" for a tool, resolve its pending
+  // prompts automatically (one at a time — the backend waits for siblings).
+  const { pendingApprovals, resolveApproval, resolvingApprovalId } = chat;
+  const { isAlwaysApproved } = alwaysApprove;
+  React.useEffect(() => {
+    if (!open || resolvingApprovalId) return;
+    const target = pendingApprovals.find((approval) => isAlwaysApproved(approval.tool_name));
+    if (target) void resolveApproval(target.id, true);
+  }, [open, pendingApprovals, resolvingApprovalId, isAlwaysApproved, resolveApproval]);
 
   // ----- page-follow navigation (popup mode only) -----
   const lastNavigatedMessageId = React.useRef<string | null>(null);
@@ -96,6 +109,7 @@ export function AgentWidget({ config, onOpenChange, open: controlledOpen }: Agen
               chat={chat}
               className="flex-1"
               config={config}
+              onAlwaysApprove={alwaysApprove.setAlwaysApprove}
               onClose={closePanel}
               onToggleAgentMode={() => setAgentMode((value) => !value)}
             />
@@ -120,6 +134,7 @@ export function AgentWidget({ config, onOpenChange, open: controlledOpen }: Agen
               chat={chat}
               className="flex-1"
               config={config}
+              onAlwaysApprove={alwaysApprove.setAlwaysApprove}
               onClose={closePanel}
               onToggleAgentMode={() => setAgentMode(true)}
             />

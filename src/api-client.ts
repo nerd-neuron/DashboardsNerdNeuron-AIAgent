@@ -42,13 +42,23 @@ export class AgentApiClient {
     const separator = path.includes("?") ? "&" : "?";
     const url = `${base}${path}${separator}client_id=${encodeURIComponent(this.config.clientId)}`;
 
+    // FormData bodies (file uploads) must not carry a manual Content-Type — the
+    // browser sets the multipart boundary itself.
+    const isFormData = typeof FormData !== "undefined" && options.body instanceof FormData;
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${token}`,
+      "X-Agent-Client-Id": this.config.clientId,
+    };
+    if (!isFormData) headers["Content-Type"] = "application/json";
+
     const response = await fetch(url, {
-      body: options.body === undefined ? undefined : JSON.stringify(options.body),
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-        "X-Agent-Client-Id": this.config.clientId,
-      },
+      body:
+        options.body === undefined
+          ? undefined
+          : isFormData
+            ? (options.body as FormData)
+            : JSON.stringify(options.body),
+      headers,
       method: options.method ?? "GET",
     });
 
@@ -75,7 +85,19 @@ export class AgentApiClient {
     return this.request<AgentPublicConfig>("/agent-mode/config/");
   }
 
-  sendMessage(message: string, conversationId?: string | null): Promise<ChatResponse> {
+  sendMessage(
+    message: string,
+    conversationId?: string | null,
+    files?: File[],
+  ): Promise<ChatResponse> {
+    if (files && files.length > 0) {
+      const form = new FormData();
+      form.append("client_id", this.config.clientId);
+      form.append("message", message);
+      if (conversationId) form.append("conversation_id", conversationId);
+      for (const file of files) form.append("files", file, file.name);
+      return this.request<ChatResponse>("/agent-mode/chat/", { body: form, method: "POST" });
+    }
     return this.request<ChatResponse>("/agent-mode/chat/", {
       body: {
         client_id: this.config.clientId,

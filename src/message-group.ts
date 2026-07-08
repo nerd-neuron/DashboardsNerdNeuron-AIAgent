@@ -1,0 +1,102 @@
+import type { AgentMessage, MessageBlock } from "./types";
+
+/** One tool invocation inside a tool-activity group. */
+export interface ToolStep {
+  /** Provider tool-call id (matches assistant tool_call ↔ tool result). */
+  callId: string;
+  name: string;
+  args: Record<string, unknown>;
+  status: "running" | "done";
+  /** Capped, pretty-printed raw result (for the JSON detail view). */
+  result?: string;
+  /** Structured blocks (tables) derived from the result. */
+  blocks?: MessageBlock[];
+}
+
+export type RenderItem =
+  | { kind: "user"; key: string; message: AgentMessage }
+  | { kind: "assistant-text"; key: string; message: AgentMessage }
+  | { kind: "tool-activity"; key: string; steps: ToolStep[] };
+
+/**
+ * Collapse the raw message stream into render items: user bubbles, assistant
+ * text bubbles, and *grouped* tool activity. Consecutive tool calls (assistant
+ * tool_calls + their tool results) fold into a single group so a run of ten
+ * lookups shows as one collapsible block instead of ten stacked chips.
+ *
+ * An assistant message that carries visible text flushes the current group and
+ * emits a text bubble before starting any new tool steps.
+ */
+export function groupMessages(messages: AgentMessage[]): RenderItem[] {
+  const items: RenderItem[] = [];
+
+  let group: ToolStep[] | null = null;
+  let groupKey = "";
+  const stepIndexByCallId = new Map<string, number>();
+
+  const flush = () => {
+    if (group && group.length > 0) {
+      items.push({ key: `tools-${groupKey}`, kind: "tool-activity", steps: group });
+    }
+    group = null;
+    groupKey = "";
+    stepIndexByCallId.clear();
+  };
+
+  for (const message of messages) {
+    if (message.role === "user") {
+      flush();
+      items.push({ key: message.id, kind: "user", message });
+      continue;
+    }
+
+    if (message.role === "assistant") {
+      const hasText = Boolean(message.content && message.content.trim());
+      if (hasText) {
+        flush();
+        items.push({ key: message.id, kind: "assistant-text", message });
+      }
+      for (const toolCall of message.tool_calls ?? []) {
+        const callId = toolCall.id ?? `${message.id}-${toolCall.name}`;
+        if (!group) {
+          group = [];
+          groupKey = message.id;
+        }
+        stepIndexByCallId.set(callId, group.length);
+        group.push({
+          args: (toolCall.arguments ?? {}) as Record<string, unknown>,
+          callId,
+          name: toolCall.name ?? "tool",
+          status: "running",
+        });
+      }
+      continue;
+    }
+
+    // Tool result: attach to its pending step, or open a group if orphaned.
+    const callId = message.tool_call_id ?? "";
+    if (!group) {
+      group = [];
+      groupKey = message.id;
+    }
+    const existingIndex = callId ? stepIndexByCallId.get(callId) : undefined;
+    if (existingIndex !== undefined) {
+      const step = group[existingIndex];
+      step.status = "done";
+      step.result = message.result || step.result;
+      step.blocks = message.blocks ?? step.blocks;
+    } else {
+      group.push({
+        args: {},
+        blocks: message.blocks,
+        callId: callId || message.id,
+        name: message.tool_name ?? "tool",
+        result: message.result,
+        status: "done",
+      });
+    }
+  }
+
+  flush();
+  return items;
+}

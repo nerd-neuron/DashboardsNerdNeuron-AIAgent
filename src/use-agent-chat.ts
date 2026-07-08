@@ -7,14 +7,18 @@ import type {
   AgentConfig,
   AgentMessage,
   AgentPublicConfig,
+  AgentStreamEvent,
   ConversationSummary,
   PendingApproval,
 } from "./types";
 
 /** Prefix marking a locally-added user message not yet echoed back by the server. */
 const OPTIMISTIC_ID_PREFIX = "optimistic-";
+/** Prefix for the transient assistant bubble that fills in while text streams. */
+const STREAMING_ID_PREFIX = "streaming-";
 
 let optimisticCounter = 0;
+let streamingCounter = 0;
 
 function buildOptimisticUserMessage(text: string, files?: File[]): AgentMessage {
   optimisticCounter += 1;
@@ -124,6 +128,77 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
     [],
   );
 
+  // Apply one streamed SSE event to state. `ctx.streamingId` tracks the transient
+  // assistant bubble that text deltas fill in until its finalized message arrives.
+  const handleStreamEvent = React.useCallback(
+    (event: AgentStreamEvent, ctx: { streamingId: string | null }) => {
+      switch (event.type) {
+        case "conversation":
+          setConversationId(event.conversation_id);
+          break;
+        case "user_message":
+          setMessages((current) => {
+            const settled = current.filter((message) => !message.id.startsWith(OPTIMISTIC_ID_PREFIX));
+            const seen = new Set(settled.map((message) => message.id));
+            return seen.has(event.message.id) ? settled : [...settled, event.message];
+          });
+          break;
+        case "text_delta": {
+          if (!ctx.streamingId) {
+            streamingCounter += 1;
+            ctx.streamingId = `${STREAMING_ID_PREFIX}${streamingCounter}`;
+            const bubble: AgentMessage = {
+              id: ctx.streamingId,
+              role: "assistant",
+              content: event.delta,
+              created_at: new Date().toISOString(),
+            } as AgentMessage;
+            setMessages((current) => [...current, bubble]);
+          } else {
+            const id = ctx.streamingId;
+            setMessages((current) =>
+              current.map((message) =>
+                message.id === id ? { ...message, content: (message.content ?? "") + event.delta } : message,
+              ),
+            );
+          }
+          break;
+        }
+        case "assistant_message": {
+          const streamingId = ctx.streamingId;
+          ctx.streamingId = null;
+          setMessages((current) => {
+            const withoutTransient = streamingId
+              ? current.filter((message) => message.id !== streamingId)
+              : current;
+            const seen = new Set(withoutTransient.map((message) => message.id));
+            return seen.has(event.message.id) ? withoutTransient : [...withoutTransient, event.message];
+          });
+          break;
+        }
+        case "tool_result":
+          setMessages((current) => {
+            const seen = new Set(current.map((message) => message.id));
+            return seen.has(event.message.id) ? current : [...current, event.message];
+          });
+          break;
+        case "pending_approvals":
+          setPendingApprovals(event.approvals ?? []);
+          break;
+        case "error":
+          setError(event.message);
+          break;
+        case "done":
+          if (event.conversation_id) setConversationId(event.conversation_id);
+          if (event.pending_approvals) setPendingApprovals(event.pending_approvals);
+          break;
+      }
+    },
+    [],
+  );
+
+  const streamingEnabled = config.streaming !== false && typeof ReadableStream !== "undefined";
+
   const send = React.useCallback(
     async (text: string, files?: File[]) => {
       if (sending) return;
@@ -134,6 +209,20 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
       // than waiting for the whole tool loop to finish before it appears.
       setMessages((current) => [...current, buildOptimisticUserMessage(text, files)]);
       try {
+        if (streamingEnabled) {
+          const ctx = { streamingId: null as string | null };
+          let started = false;
+          try {
+            await client.streamMessage(text, conversationId, files, (event) => {
+              started = true;
+              handleStreamEvent(event, ctx);
+            });
+            return;
+          } catch (err) {
+            // Mid-stream failure: surface it. Failure to start: fall back below.
+            if (started) throw err;
+          }
+        }
         const response = await client.sendMessage(text, conversationId, files);
         applyResponse(response);
       } catch (err) {
@@ -142,7 +231,7 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
         setSending(false);
       }
     },
-    [applyResponse, client, conversationId, handleFailure, sending],
+    [applyResponse, client, conversationId, handleFailure, handleStreamEvent, sending, streamingEnabled],
   );
 
   const resolveApproval = React.useCallback(
@@ -151,6 +240,19 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
       setResolvingApprovalId(callId);
       setError(null);
       try {
+        if (streamingEnabled) {
+          const ctx = { streamingId: null as string | null };
+          let started = false;
+          try {
+            await client.streamResolveApproval(callId, approve, (event) => {
+              started = true;
+              handleStreamEvent(event, ctx);
+            });
+            return;
+          } catch (err) {
+            if (started) throw err;
+          }
+        }
         const response = await client.resolveApproval(callId, approve);
         applyResponse(response);
       } catch (err) {
@@ -159,7 +261,7 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
         setResolvingApprovalId(null);
       }
     },
-    [applyResponse, client, handleFailure, resolvingApprovalId],
+    [applyResponse, client, handleFailure, handleStreamEvent, resolvingApprovalId, streamingEnabled],
   );
 
   const newChat = React.useCallback(() => {

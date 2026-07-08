@@ -93,6 +93,17 @@ export interface WriteSuccessEvent {
 
 export type PendingApproval = AgentModeSchemas["PendingApproval"];
 
+/** One Server-Sent Event from the streaming chat/resolve endpoints. */
+export type AgentStreamEvent =
+  | { type: "conversation"; conversation_id: string }
+  | { type: "user_message"; message: AgentMessage }
+  | { type: "text_delta"; delta: string }
+  | { type: "assistant_message"; message: AgentMessage }
+  | { type: "tool_result"; message: AgentMessage }
+  | { type: "pending_approvals"; approvals: PendingApproval[] }
+  | { type: "error"; message: string }
+  | { type: "done"; conversation_id?: string; pending_approvals?: PendingApproval[] };
+
 export type ConversationSummary = Required<AgentModeSchemas["ConversationList"]>;
 
 export type AgentPublicConfig = AgentModeSchemas["AgentPublicConfig"];
@@ -193,6 +204,13 @@ export interface AgentConfig {
    * Fires once per successful write tool result.
    */
   onWriteSuccess?: (event: WriteSuccessEvent) => void;
+  /**
+   * Stream the assistant's reply token-by-token (SSE) for a live typing effect.
+   * Structured blocks (tables, documents) still arrive complete, never partial.
+   * Defaults to true; the widget automatically falls back to the non-streaming
+   * endpoint if the stream fails to start.
+   */
+  streaming?: boolean;
   /**
    * File-upload behaviour. Only text formats are ever accepted (the model
    * cannot read images). Defaults: enabled, 5 MB max, `.txt/.md/.csv/.tsv/.docx`.

@@ -148,6 +148,12 @@ export function AgentPanel({
   }, [chat]);
 
   const busy = chat.sending || chat.resolvingApprovalId !== null;
+  // While streaming, once the assistant's text bubble has started filling in we
+  // hide the "Thinking…" dots (they'd otherwise sit under the live reply). Show
+  // them whenever we're busy and the reply hasn't started yet.
+  const lastMessage = chat.messages[chat.messages.length - 1];
+  const replyStreaming = lastMessage?.role === "assistant" && Boolean(lastMessage.content);
+  const showThinking = busy && !replyStreaming;
 
   return (
     <div
@@ -326,7 +332,7 @@ export function AgentPanel({
                     resolving={chat.resolvingApprovalId === approval.id}
                   />
                 ))}
-                {busy ? <ThinkingIndicator /> : null}
+                {showThinking ? <ThinkingIndicator /> : null}
               </>
             )}
           </ChatMessages>

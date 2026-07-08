@@ -35,6 +35,7 @@ export type {
   AgentModeSchemas,
   AgentPageMapping,
   AgentPublicConfig,
+  AgentStreamEvent,
   ApprovalRequest,
   AttachmentInfo,
   ChatRequest,

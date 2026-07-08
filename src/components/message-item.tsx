@@ -10,6 +10,7 @@ import {
 import { CheckIcon, WrenchIcon } from "lucide-react";
 import * as React from "react";
 
+import { toDisplayTable } from "../table-format";
 import type { AgentMessage } from "../types";
 
 function humanizeToolName(toolName: string): string {
@@ -50,20 +51,23 @@ export function MessageItem({ message }: { message: AgentMessage }) {
   return (
     <ChatMessage from="assistant">
       {tableBlocks.length > 0 ? (
-        tableBlocks.map((block, index) => (
-          <div className="w-full max-w-full" key={`${message.id}-${index}`}>
-            <DataTablePaged
-              columns={block.columns.map((key) => ({ key }))}
-              pageSize={8}
-              rows={block.rows}
-              totalCount={
-                typeof block.pagination?.count === "number"
-                  ? (block.pagination.count as number)
-                  : block.row_count
-              }
-            />
-          </div>
-        ))
+        tableBlocks.map((block, index) => {
+          const { columns, rows } = toDisplayTable(block);
+          return (
+            <div className="w-full max-w-full" key={`${message.id}-${index}`}>
+              <DataTablePaged
+                columns={columns}
+                pageSize={8}
+                rows={rows}
+                totalCount={
+                  typeof block.pagination?.count === "number"
+                    ? (block.pagination.count as number)
+                    : block.row_count
+                }
+              />
+            </div>
+          );
+        })
       ) : (
         <ChatToolChip icon={<CheckIcon />}>
           {humanizeToolName(message.tool_name ?? "tool")} finished

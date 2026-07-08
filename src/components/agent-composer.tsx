@@ -11,7 +11,13 @@ export interface AgentComposerProps {
   onValueChange: (value: string) => void;
   /** Submit the trimmed text plus any staged files. */
   onSubmit: (text: string) => void;
+  /** Hard-disable the input entirely (e.g. a pending approval must be resolved). */
   disabled?: boolean;
+  /**
+   * A reply is in progress. The textarea stays enabled and focused so the user
+   * can start writing their next message, but submitting is blocked until done.
+   */
+  busy?: boolean;
   placeholder?: string;
   className?: string;
   /** File upload wiring. Omit `onPickFiles` to hide the attach button. */
@@ -29,6 +35,7 @@ export interface AgentComposerProps {
  */
 export function AgentComposer({
   acceptAttribute,
+  busy,
   className,
   disabled,
   files,
@@ -41,12 +48,20 @@ export function AgentComposer({
 }: AgentComposerProps) {
   const textareaRef = React.useRef<HTMLTextAreaElement>(null);
   const inputRef = React.useRef<HTMLInputElement>(null);
-  const canSubmit = !disabled && (value.trim().length > 0 || files.length > 0);
+  const canSubmit = !disabled && !busy && (value.trim().length > 0 || files.length > 0);
 
   const submit = React.useCallback(() => {
     if (!canSubmit) return;
     onSubmit(value.trim());
+    // Keep the composer focused so the user can immediately type the next
+    // message (a button click, or re-render, would otherwise drop focus).
+    textareaRef.current?.focus();
   }, [canSubmit, onSubmit, value]);
+
+  // Restore focus once a hard-disable (pending approval) clears.
+  React.useEffect(() => {
+    if (!disabled) textareaRef.current?.focus();
+  }, [disabled]);
 
   React.useEffect(() => {
     const textarea = textareaRef.current;

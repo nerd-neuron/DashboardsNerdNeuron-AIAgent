@@ -58,7 +58,7 @@ export function ThinkingIndicator({ className, intervalMs = 1800, phrases }: Thi
         // Re-key so the fade replays on each word change.
         key={index}
       >
-        {words[index]}…
+        {words[index]} …
       </span>
     </div>
   );

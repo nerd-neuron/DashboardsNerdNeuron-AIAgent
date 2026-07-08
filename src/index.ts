@@ -6,6 +6,7 @@ export { AgentApiClient, AgentApiError } from "./api-client";
 export { AgentComposer, type AgentComposerProps } from "./components/agent-composer";
 export { AgentPanel, type AgentPanelProps } from "./components/agent-panel";
 export { AgentWidget, type AgentWidgetProps } from "./components/agent-widget";
+export { ChatScroller, type ChatScrollerProps } from "./components/chat-scroller";
 export { DocumentCard } from "./components/document-card";
 export { MessageItem } from "./components/message-item";
 export { TaskChecklist } from "./components/task-checklist";

@@ -12,7 +12,6 @@ import {
   ChatHeaderActions,
   ChatHeaderAvatar,
   ChatHeaderTitle,
-  ChatMessages,
   ChatSuggestion,
   ChatSuggestions,
   cn,
@@ -36,6 +35,7 @@ import { groupMessages } from "../message-group";
 import type { AgentChatActions, AgentChatState } from "../use-agent-chat";
 import type { AgentConfig } from "../types";
 import { AgentComposer } from "./agent-composer";
+import { ChatScroller } from "./chat-scroller";
 import { MessageItem } from "./message-item";
 import { ThinkingIndicator } from "./thinking-indicator";
 import { ToolActivityGroup } from "./tool-activity-group";
@@ -288,7 +288,7 @@ export function AgentPanel({
         </div>
       ) : (
         <Chat>
-          <ChatMessages className={cn(agentMode && "mx-auto w-full max-w-3xl")}>
+          <ChatScroller className={cn(agentMode && "mx-auto w-full max-w-3xl")}>
             {chat.messages.length === 0 && !chat.sending ? (
               <ChatEmptyState>
                 <ChatEmptyStateIcon />
@@ -335,7 +335,7 @@ export function AgentPanel({
                 {showThinking ? <ThinkingIndicator /> : null}
               </>
             )}
-          </ChatMessages>
+          </ChatScroller>
 
           {chat.error || uploadError ? (
             <div className="mx-3 mb-1 flex items-center justify-between gap-2 rounded-lg bg-destructive/10 px-3 py-2 text-destructive text-xs">
@@ -355,8 +355,9 @@ export function AgentPanel({
 
           <AgentComposer
             acceptAttribute={acceptAttribute(config)}
+            busy={busy}
             className={cn(agentMode && "mx-auto w-full max-w-3xl")}
-            disabled={busy || chat.pendingApprovals.length > 0}
+            disabled={chat.pendingApprovals.length > 0}
             files={files}
             onPickFiles={uploadEnabled ? addFiles : undefined}
             onRemoveFile={removeFile}

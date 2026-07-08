@@ -51,6 +51,7 @@ export type {
   ToolCallDescription,
   ToolCallDetail,
   ToolCallInfo,
+  WriteSuccessEvent,
 } from "./types";
 // Full OpenAPI surface (paths/operations/components) for advanced consumers.
 export type {

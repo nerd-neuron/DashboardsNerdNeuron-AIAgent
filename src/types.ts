@@ -75,8 +75,20 @@ export interface AgentMessage
   tool_calls?: ToolCallInfo[];
   /** Tool messages only: capped, pretty-printed raw result for the JSON detail view. */
   result?: string;
+  /** Tool messages only: whether this was a write (data-changing) tool. */
+  is_write?: boolean;
+  /** Tool messages only: "success" | "error" | "skipped" | "pending". */
+  tool_status?: string;
   /** User messages only: files uploaded with this message. */
   attachments?: AttachmentInfo[];
+}
+
+/** Fired after a write tool the agent ran completes successfully. */
+export interface WriteSuccessEvent {
+  /** MCP tool name, e.g. "business_target_company_tags_apply". */
+  toolName: string;
+  /** The arguments the tool was called with. */
+  arguments: Record<string, unknown>;
 }
 
 export type PendingApproval = AgentModeSchemas["PendingApproval"];
@@ -174,6 +186,13 @@ export interface AgentConfig {
    * hook lets each dashboard say exactly what an action means to its users.
    */
   describeToolCall?: DescribeToolCall;
+  /**
+   * Called after a write tool (create/update/delete) the agent ran completes
+   * successfully. Use it to refresh the current page's data so the UI reflects
+   * the change without a manual reload (e.g. revalidate the affected query).
+   * Fires once per successful write tool result.
+   */
+  onWriteSuccess?: (event: WriteSuccessEvent) => void;
   /**
    * File-upload behaviour. Only text formats are ever accepted (the model
    * cannot read images). Defaults: enabled, 5 MB max, `.txt/.md/.csv/.tsv/.docx`.

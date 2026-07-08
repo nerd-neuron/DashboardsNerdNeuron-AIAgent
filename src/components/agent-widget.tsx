@@ -61,6 +61,22 @@ export function AgentWidget({ config, onOpenChange, open: controlledOpen }: Agen
     if (target) void resolveApproval(target.id, true);
   }, [open, pendingApprovals, resolvingApprovalId, isAlwaysApproved, resolveApproval]);
 
+  // ----- live page refresh after successful writes -----
+  // When a write tool the agent ran succeeds, tell the host app so it can
+  // refetch the affected data instead of the user having to reload the page.
+  const firedWriteIds = React.useRef<Set<string>>(new Set());
+  const { onWriteSuccess } = config;
+  React.useEffect(() => {
+    if (!onWriteSuccess) return;
+    for (const message of chat.messages) {
+      if (message.role !== "tool" || !message.is_write || message.tool_status !== "success") continue;
+      if (firedWriteIds.current.has(message.id)) continue;
+      firedWriteIds.current.add(message.id);
+      const args = findToolArguments(chat.messages, message);
+      onWriteSuccess({ arguments: args, toolName: message.tool_name ?? "" });
+    }
+  }, [chat.messages, onWriteSuccess]);
+
   // ----- page-follow navigation (popup mode only) -----
   const lastNavigatedMessageId = React.useRef<string | null>(null);
   const { messages } = chat;

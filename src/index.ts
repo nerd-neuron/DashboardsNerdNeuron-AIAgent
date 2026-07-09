@@ -7,6 +7,7 @@ export { AgentComposer, type AgentComposerProps } from "./components/agent-compo
 export { AgentPanel, type AgentPanelProps } from "./components/agent-panel";
 export { AgentWidget, type AgentWidgetProps } from "./components/agent-widget";
 export { ChatScroller, type ChatScrollerProps } from "./components/chat-scroller";
+export { CopyButton, type CopyButtonProps } from "./components/copy-button";
 export { DocumentCard } from "./components/document-card";
 export { MessageItem } from "./components/message-item";
 export { TaskChecklist } from "./components/task-checklist";

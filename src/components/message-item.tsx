@@ -1,10 +1,11 @@
 "use client";
 
-import { ChatMessage, ChatMessageBubble, Markdown } from "@cntyclub/ui-react";
+import { ChatMessage, ChatMessageBubble, cn, Markdown } from "@cntyclub/ui-react";
 import { FileTextIcon } from "lucide-react";
 import * as React from "react";
 
 import type { AgentMessage } from "../types";
+import { CopyButton } from "./copy-button";
 
 /**
  * Renders a user or assistant *text* message. Tool activity (assistant
@@ -37,10 +38,21 @@ export function MessageItem({ message }: { message: AgentMessage }) {
   if (message.role === "assistant") {
     if (!message.content || !message.content.trim()) return null;
     return (
-      <ChatMessage from="assistant">
+      <ChatMessage className="group" from="assistant">
         <ChatMessageBubble from="assistant">
           <Markdown>{message.content}</Markdown>
         </ChatMessageBubble>
+        {/* Copy the full reply (raw markdown). Hidden until the message is
+            hovered/focused so it doesn't clutter the thread. Left-aligned under
+            the bubble, matching the assistant bubble's side. */}
+        <div
+          className={cn(
+            "mt-0.5 flex opacity-0 transition-opacity",
+            "group-hover:opacity-100 focus-within:opacity-100",
+          )}
+        >
+          <CopyButton text={message.content} />
+        </div>
       </ChatMessage>
     );
   }

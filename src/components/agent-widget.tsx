@@ -44,6 +44,11 @@ export function AgentWidget({ config, onOpenChange, open: controlledOpen }: Agen
 
   const [uncontrolledOpen, setUncontrolledOpen] = React.useState(false);
   const open = controlledOpen ?? uncontrolledOpen;
+  // Becomes true once the initial bootstrap (load last conversation, resolve
+  // initial open) has settled. Controlled widgets have no bootstrap, so they
+  // start "done" immediately. Used to hold off the unread baseline until the
+  // loaded history is in place.
+  const [bootstrapDone, setBootstrapDone] = React.useState(isControlled);
 
   const persist = React.useCallback(
     (next: boolean) => {
@@ -103,6 +108,7 @@ export function AgentWidget({ config, onOpenChange, open: controlledOpen }: Agen
         setUncontrolledOpen(true);
         onOpenChange?.(true);
       }
+      setBootstrapDone(true);
     })();
     return () => {
       cancelled = true;
@@ -111,8 +117,20 @@ export function AgentWidget({ config, onOpenChange, open: controlledOpen }: Agen
   }, []);
 
   // ----- unread tracking (badge + "new message" divider) -----
+  // The last conversation's history is loaded on mount; none of it is "unread".
+  // We set the seen baseline to whatever is present once bootstrap settles, so
+  // the badge stays empty on load and only rises for replies that arrive
+  // afterwards while the widget is closed.
   const seenCountRef = React.useRef(0);
+  const [baselined, setBaselined] = React.useState(false);
   const [anchorId, setAnchorId] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (baselined || !bootstrapDone) return;
+    seenCountRef.current = messages.length; // everything present at load = seen
+    setBaselined(true);
+  }, [baselined, bootstrapDone, messages.length]);
+
   React.useEffect(() => {
     if (open) {
       // Opening: if messages arrived while closed, drop a divider before the
@@ -125,9 +143,8 @@ export function AgentWidget({ config, onOpenChange, open: controlledOpen }: Agen
     }
   }, [open, messages]);
 
-  const unreadCount = open
-    ? 0
-    : messages.slice(seenCountRef.current).filter(isUnreadable).length;
+  const unreadCount =
+    open || !baselined ? 0 : messages.slice(seenCountRef.current).filter(isUnreadable).length;
 
   // ----- live "what's it doing" status while closed -----
   const workLabel = React.useMemo(() => {
@@ -235,7 +252,7 @@ export function AgentWidget({ config, onOpenChange, open: controlledOpen }: Agen
                     animate={{ scale: 1 }}
                     exit={{ scale: 0 }}
                     transition={{ type: "spring", stiffness: 500, damping: 20 }}
-                    className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive px-1 text-xs font-semibold text-destructive-foreground shadow"
+                    className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1 text-xs font-semibold text-white shadow-md ring-2 ring-background"
                     aria-label={`${unreadCount} new message${unreadCount === 1 ? "" : "s"}`}
                   >
                     {unreadCount > 9 ? "9+" : unreadCount}

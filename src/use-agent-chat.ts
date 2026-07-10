@@ -53,7 +53,7 @@ export interface AgentChatActions {
   resolveApproval: (callId: string, approve: boolean) => Promise<void>;
   newChat: () => void;
   openConversation: (conversationId: string) => Promise<void>;
-  refreshConversations: () => Promise<void>;
+  refreshConversations: () => Promise<ConversationSummary[]>;
   deleteConversation: (conversationId: string) => Promise<void>;
   clearError: () => void;
 }
@@ -271,12 +271,14 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
     setError(null);
   }, []);
 
-  const refreshConversations = React.useCallback(async () => {
+  const refreshConversations = React.useCallback(async (): Promise<ConversationSummary[]> => {
     try {
       const { conversations: list } = await client.listConversations();
       setConversations(list);
+      return list;
     } catch (err) {
       handleFailure(err);
+      return [];
     }
   }, [client, handleFailure]);
 

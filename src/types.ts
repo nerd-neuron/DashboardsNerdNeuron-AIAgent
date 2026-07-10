@@ -233,4 +233,26 @@ export interface AgentConfig {
     /** Hide the floating button (render the panel through your own trigger). */
     hideLauncher?: boolean;
   };
+  /** Open/close behaviour of the (uncontrolled) widget. */
+  behavior?: {
+    /**
+     * Whether the widget starts open on first load. Default: false (closed).
+     * Overridden by a persisted state when {@link persistOpenState} is on and
+     * the user has previously opened/closed the widget.
+     */
+    initialOpen?: boolean;
+    /**
+     * Remember the user's last open/closed choice in localStorage and restore
+     * it on reload. Default: false. When on, the persisted value takes priority
+     * over {@link initialOpen} — so once the user closes an auto-opened widget
+     * and reloads, it stays closed.
+     */
+    persistOpenState?: boolean;
+    /**
+     * When the widget auto-opens (initial/persisted open), load the user's most
+     * recent conversation first. Default: true. The widget always loads the last
+     * conversation into the chat on mount regardless, so opening shows history.
+     */
+    openLastConversation?: boolean;
+  };
 }

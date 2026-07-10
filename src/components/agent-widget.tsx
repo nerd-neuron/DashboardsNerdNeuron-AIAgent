@@ -1,7 +1,8 @@
 "use client";
 
-import { cn, Fab, TooltipProvider, useMediaQuery } from "@cntyclub/ui-react";
-import { SparklesIcon, XIcon } from "lucide-react";
+import { cn, TooltipProvider, useMediaQuery } from "@cntyclub/ui-react";
+import { AnimatePresence, motion } from "motion/react";
+import { SparklesIcon } from "lucide-react";
 import * as React from "react";
 
 import type { AgentConfig, AgentMessage } from "../types";
@@ -16,80 +17,161 @@ export interface AgentWidgetProps {
   onOpenChange?: (open: boolean) => void;
 }
 
+/** Only "final" assistant/tool messages count as unread (skip streaming stubs). */
+function isUnreadable(message: AgentMessage): boolean {
+  if (message.id.startsWith("streaming-")) return false;
+  return message.role === "assistant" || message.role === "tool";
+}
+
 /**
  * The embeddable Agent Mode widget.
  *
- * - Closed: a floating round button (bottom-right by default).
- * - Open on desktop: a popup panel anchored to the button, with an
- *   "Agent Mode" button that expands to a fullscreen chat. While in the popup,
- *   the widget can navigate the host app to pages related to the tools the
- *   agent uses (via `config.pages` + `config.navigate`).
- * - Open on mobile: fullscreen from the start.
+ * - Closed: a floating round button. While closed, it surfaces what the agent
+ *   is doing — a live "Thinking… / Calling tools…" ticker, an unread badge when
+ *   a reply finished, and an "approval needed" chip when a write is waiting.
+ * - Open on desktop: a popup panel that can expand to fullscreen ("Agent Mode").
+ * - Open on mobile: fullscreen.
  *
- * All colors come from the host app's UI-kit theme tokens, so light/dark mode
- * follows the dashboard automatically.
+ * Open/close and fullscreen transitions are animated (scale from the launcher
+ * corner; size morph between popup and fullscreen). All colors come from the
+ * host app's UI-kit theme tokens.
  */
 export function AgentWidget({ config, onOpenChange, open: controlledOpen }: AgentWidgetProps) {
+  const behavior = config.behavior ?? {};
+  const position = config.appearance?.position ?? "bottom-right";
+  const isControlled = controlledOpen !== undefined;
+  const storageKey = `cc-agent-open:${config.clientId}`;
+
   const [uncontrolledOpen, setUncontrolledOpen] = React.useState(false);
   const open = controlledOpen ?? uncontrolledOpen;
+
+  const persist = React.useCallback(
+    (next: boolean) => {
+      if (isControlled || !behavior.persistOpenState) return;
+      try {
+        window.localStorage.setItem(storageKey, next ? "1" : "0");
+      } catch {
+        /* ignore storage errors */
+      }
+    },
+    [behavior.persistOpenState, isControlled, storageKey],
+  );
+
   const setOpen = React.useCallback(
     (next: boolean) => {
       setUncontrolledOpen(next);
+      persist(next);
       onOpenChange?.(next);
     },
-    [onOpenChange],
+    [onOpenChange, persist],
   );
 
   const [agentMode, setAgentMode] = React.useState(false);
-  const isDesktop = useMediaQuery("(min-width: 640px)", {
-    defaultSSRValue: true,
-    ssr: true,
-  });
+  const isDesktop = useMediaQuery("(min-width: 640px)", { defaultSSRValue: true, ssr: true });
   const fullscreen = !isDesktop || agentMode;
 
   const chat = useAgentChat(config);
   const alwaysApprove = useAlwaysApprove(config.clientId);
+  const { messages, pendingApprovals, resolveApproval, resolvingApprovalId, sending } = chat;
+
+  // ----- bootstrap: load last conversation, then resolve initial open -----
+  // Runs once (uncontrolled only). Waits for the conversation list, loads the
+  // most recent conversation into the chat, and only then auto-opens — so the
+  // panel never flashes empty before its history arrives.
+  const bootRef = React.useRef(false);
+  React.useEffect(() => {
+    if (isControlled || bootRef.current) return;
+    bootRef.current = true;
+    let cancelled = false;
+    void (async () => {
+      if (behavior.openLastConversation !== false) {
+        const list = await chat.refreshConversations();
+        if (cancelled) return;
+        if (list.length) await chat.openConversation(list[0].id);
+        if (cancelled) return;
+      }
+      let shouldOpen = behavior.initialOpen ?? false;
+      if (behavior.persistOpenState) {
+        try {
+          const stored = window.localStorage.getItem(storageKey);
+          if (stored !== null) shouldOpen = stored === "1"; // persisted choice wins
+        } catch {
+          /* ignore storage errors */
+        }
+      }
+      if (shouldOpen) {
+        setUncontrolledOpen(true);
+        onOpenChange?.(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // ----- unread tracking (badge + "new message" divider) -----
+  const seenCountRef = React.useRef(0);
+  const [anchorId, setAnchorId] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    if (open) {
+      // Opening: if messages arrived while closed, drop a divider before the
+      // first of them, then mark everything seen.
+      if (messages.length > seenCountRef.current) {
+        const firstUnread = messages[seenCountRef.current];
+        setAnchorId(firstUnread && isUnreadable(firstUnread) ? firstUnread.id : null);
+      }
+      seenCountRef.current = messages.length;
+    }
+  }, [open, messages]);
+
+  const unreadCount = open
+    ? 0
+    : messages.slice(seenCountRef.current).filter(isUnreadable).length;
+
+  // ----- live "what's it doing" status while closed -----
+  const workLabel = React.useMemo(() => {
+    if (!sending) return null;
+    const last = messages[messages.length - 1];
+    if (last?.role === "tool") return "Calling tools…";
+    if (last?.role === "assistant" && (last.tool_calls?.length ?? 0) > 0) return "Calling tools…";
+    return "Thinking…";
+  }, [sending, messages]);
+
+  const approvalWaiting = pendingApprovals.length > 0;
 
   // ----- auto-approve trusted write tools -----
-  // When the user has chosen "Always approve" for a tool, resolve its pending
-  // prompts automatically (one at a time — the backend waits for siblings).
-  const { pendingApprovals, resolveApproval, resolvingApprovalId } = chat;
   const { isAlwaysApproved } = alwaysApprove;
   React.useEffect(() => {
-    if (!open || resolvingApprovalId) return;
+    if (resolvingApprovalId) return;
     const target = pendingApprovals.find((approval) => isAlwaysApproved(approval.tool_name));
     if (target) void resolveApproval(target.id, true);
-  }, [open, pendingApprovals, resolvingApprovalId, isAlwaysApproved, resolveApproval]);
+  }, [pendingApprovals, resolvingApprovalId, isAlwaysApproved, resolveApproval]);
 
   // ----- live page refresh after successful writes -----
-  // When a write tool the agent ran succeeds, tell the host app so it can
-  // refetch the affected data instead of the user having to reload the page.
   const firedWriteIds = React.useRef<Set<string>>(new Set());
   const { onWriteSuccess } = config;
   React.useEffect(() => {
     if (!onWriteSuccess) return;
-    for (const message of chat.messages) {
+    for (const message of messages) {
       if (message.role !== "tool" || !message.is_write || message.tool_status !== "success") continue;
       if (firedWriteIds.current.has(message.id)) continue;
       firedWriteIds.current.add(message.id);
-      const args = findToolArguments(chat.messages, message);
+      const args = findToolArguments(messages, message);
       onWriteSuccess({ arguments: args, toolName: message.tool_name ?? "" });
     }
-  }, [chat.messages, onWriteSuccess]);
+  }, [messages, onWriteSuccess]);
 
   // ----- page-follow navigation (popup mode only) -----
   const lastNavigatedMessageId = React.useRef<string | null>(null);
-  const { messages } = chat;
   React.useEffect(() => {
     if (!open || fullscreen || !config.navigate || !config.pages?.length) return;
     const toolMessages = messages.filter((message) => message.role === "tool");
     const latest = toolMessages[toolMessages.length - 1];
     if (!latest || latest.id === lastNavigatedMessageId.current) return;
     lastNavigatedMessageId.current = latest.id;
-
     const mapping = config.pages.find((page) => page.tools.includes(latest.tool_name ?? ""));
     if (!mapping) return;
-
     const args = findToolArguments(messages, latest);
     const path = mapping.buildRoute ? mapping.buildRoute(args) : mapping.route;
     if (path) config.navigate(path);
@@ -100,64 +182,165 @@ export function AgentWidget({ config, onOpenChange, open: controlledOpen }: Agen
     setAgentMode(false);
   }, [setOpen]);
 
+  const transformOrigin = position === "bottom-left" ? "bottom left" : "bottom right";
+  const launcherHidden = open || config.appearance?.hideLauncher;
+
   return (
     <TooltipProvider>
-      {!open && !config.appearance?.hideLauncher ? (
-        <Fab
-          aria-label="Open assistant"
-          onClick={() => setOpen(true)}
-          position={config.appearance?.position ?? "bottom-right"}
-        >
-          <SparklesIcon />
-        </Fab>
-      ) : null}
+      {/* Launcher (closed state) */}
+      <AnimatePresence>
+        {!launcherHidden ? (
+          <motion.div
+            key="agent-launcher"
+            initial={{ opacity: 0, scale: 0.6 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.6 }}
+            transition={{ type: "spring", stiffness: 300, damping: 24 }}
+            style={{ transformOrigin }}
+            className={cn(
+              "fixed z-50 flex flex-col items-end gap-2",
+              position === "bottom-left"
+                ? "bottom-4 left-4 items-start sm:bottom-6 sm:left-6"
+                : "right-4 bottom-4 sm:right-6 sm:bottom-6",
+            )}
+          >
+            {/* Status / approval chips — appear one at a time above the button. */}
+            <AnimatePresence mode="popLayout">
+              {approvalWaiting ? (
+                <StatusChip key="approval" tone="warning" pulse>
+                  Approval needed
+                </StatusChip>
+              ) : workLabel ? (
+                <StatusChip key={workLabel} tone="muted">
+                  {workLabel}
+                </StatusChip>
+              ) : null}
+            </AnimatePresence>
 
-      {open ? (
-        fullscreen ? (
-          <div
-            aria-modal="true"
-            className="fixed inset-0 z-50 flex flex-col bg-background"
+            <div className="relative">
+              <button
+                type="button"
+                aria-label="Open assistant"
+                onClick={() => setOpen(true)}
+                className="flex size-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg outline-none transition-transform hover:scale-105 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              >
+                <SparklesIcon className="size-6" />
+              </button>
+              {/* Unread badge — a finished reply the user hasn't seen yet. */}
+              <AnimatePresence>
+                {unreadCount > 0 ? (
+                  <motion.span
+                    key="badge"
+                    initial={{ scale: 0 }}
+                    animate={{ scale: 1 }}
+                    exit={{ scale: 0 }}
+                    transition={{ type: "spring", stiffness: 500, damping: 20 }}
+                    className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive px-1 text-xs font-semibold text-destructive-foreground shadow"
+                    aria-label={`${unreadCount} new message${unreadCount === 1 ? "" : "s"}`}
+                  >
+                    {unreadCount > 9 ? "9+" : unreadCount}
+                  </motion.span>
+                ) : null}
+              </AnimatePresence>
+            </div>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
+
+      {/* Panel (open state) */}
+      <AnimatePresence>
+        {open ? (
+          <motion.div
+            key="agent-panel"
+            layout
+            initial={{ opacity: 0, scale: 0.9 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.9 }}
+            transition={{ type: "spring", stiffness: 260, damping: 28 }}
+            style={{
+              transformOrigin,
+              ...(fullscreen
+                ? {}
+                : {
+                    height: `min(${config.appearance?.panelHeight ?? 640}px, calc(100dvh - 3rem))`,
+                    width: `min(${config.appearance?.panelWidth ?? 400}px, calc(100vw - 2rem))`,
+                  }),
+            }}
+            className={cn(
+              "fixed z-50 flex flex-col overflow-hidden bg-background",
+              fullscreen
+                ? "inset-0"
+                : cn(
+                    "rounded-2xl border border-border shadow-2xl",
+                    position === "bottom-left"
+                      ? "bottom-4 left-4 sm:bottom-6 sm:left-6"
+                      : "right-4 bottom-4 sm:right-6 sm:bottom-6",
+                  ),
+            )}
             role="dialog"
+            aria-modal={fullscreen ? "true" : undefined}
           >
             <AgentPanel
-              agentMode={agentMode}
+              agentMode={fullscreen && agentMode}
               canToggleAgentMode={isDesktop}
               chat={chat}
               className="flex-1"
               config={config}
+              newMessageAnchorId={anchorId}
               onAlwaysApprove={alwaysApprove.setAlwaysApprove}
               onClose={closePanel}
               onToggleAgentMode={() => setAgentMode((value) => !value)}
             />
-          </div>
-        ) : (
-          <div
-            className={cn(
-              "fixed z-50 flex flex-col overflow-hidden rounded-2xl border border-border shadow-2xl",
-              (config.appearance?.position ?? "bottom-right") === "bottom-left"
-                ? "bottom-4 left-4 sm:bottom-6 sm:left-6"
-                : "right-4 bottom-4 sm:right-6 sm:bottom-6",
-            )}
-            role="dialog"
-            style={{
-              height: `min(${config.appearance?.panelHeight ?? 640}px, calc(100dvh - 3rem))`,
-              width: `min(${config.appearance?.panelWidth ?? 400}px, calc(100vw - 2rem))`,
-            }}
-          >
-            <AgentPanel
-              agentMode={false}
-              canToggleAgentMode
-              chat={chat}
-              className="flex-1"
-              config={config}
-              onAlwaysApprove={alwaysApprove.setAlwaysApprove}
-              onClose={closePanel}
-              onToggleAgentMode={() => setAgentMode(true)}
-            />
-          </div>
-        )
-      ) : null}
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
     </TooltipProvider>
+  );
+}
+
+/** Small status pill that floats above the launcher, animating in/out. */
+function StatusChip({
+  children,
+  tone,
+  pulse,
+}: {
+  children: React.ReactNode;
+  tone: "muted" | "warning";
+  pulse?: boolean;
+}) {
+  return (
+    <motion.div
+      layout
+      initial={{ opacity: 0, y: 6, scale: 0.9 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      exit={{ opacity: 0, y: 6, scale: 0.9 }}
+      transition={{ duration: 0.18 }}
+      className={cn(
+        "flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium shadow-sm",
+        tone === "warning"
+          ? "border-warning bg-warning-surface text-warning-foreground"
+          : "border-border bg-card text-secondary-foreground",
+      )}
+    >
+      {pulse ? <span className="size-1.5 rounded-full bg-warning-foreground" /> : (
+        <span className="flex gap-0.5">
+          <Dot delay={0} />
+          <Dot delay={0.15} />
+          <Dot delay={0.3} />
+        </span>
+      )}
+      {children}
+    </motion.div>
+  );
+}
+
+function Dot({ delay }: { delay: number }) {
+  return (
+    <motion.span
+      className="size-1.5 rounded-full bg-current opacity-60"
+      animate={{ opacity: [0.2, 1, 0.2] }}
+      transition={{ duration: 1, repeat: Infinity, delay }}
+    />
   );
 }
 

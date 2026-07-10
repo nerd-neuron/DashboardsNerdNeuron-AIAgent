@@ -28,6 +28,7 @@ import {
   UploadCloudIcon,
   XIcon,
 } from "lucide-react";
+import { motion } from "motion/react";
 import * as React from "react";
 
 import { acceptAttribute, fileUploadEnabled, validateFile } from "../file-support";
@@ -52,6 +53,8 @@ export interface AgentPanelProps {
   onClose: () => void;
   /** Remember a write tool and auto-approve its future prompts. */
   onAlwaysApprove: (toolName: string) => void;
+  /** Message id to render a "New messages" divider before (arrived while closed). */
+  newMessageAnchorId?: string | null;
   className?: string;
 }
 
@@ -65,6 +68,7 @@ export function AgentPanel({
   chat,
   className,
   config,
+  newMessageAnchorId,
   onAlwaysApprove,
   onClose,
   onToggleAgentMode,
@@ -313,15 +317,35 @@ export function AgentPanel({
               </ChatEmptyState>
             ) : (
               <>
-                {groupMessages(chat.messages).map((item) =>
-                  item.kind === "tool-activity" ? (
-                    <ChatMessage from="assistant" key={item.key}>
-                      <ToolActivityGroup describeToolCall={config.describeToolCall} steps={item.steps} />
-                    </ChatMessage>
-                  ) : (
-                    <MessageItem key={item.key} message={item.message} />
-                  ),
-                )}
+                {(() => {
+                  const grouped = groupMessages(chat.messages);
+                  const anchorKey = newMessageAnchorId
+                    ? grouped.find(
+                        (it) => it.kind !== "tool-activity" && it.message.id === newMessageAnchorId,
+                      )?.key
+                    : undefined;
+                  return grouped.map((item) => (
+                    <React.Fragment key={item.key}>
+                      {item.key === anchorKey ? <NewMessagesDivider /> : null}
+                      <motion.div
+                        initial={{ opacity: 0, y: 8 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ duration: 0.18, ease: "easeOut" }}
+                      >
+                        {item.kind === "tool-activity" ? (
+                          <ChatMessage from="assistant">
+                            <ToolActivityGroup
+                              describeToolCall={config.describeToolCall}
+                              steps={item.steps}
+                            />
+                          </ChatMessage>
+                        ) : (
+                          <MessageItem message={item.message} />
+                        )}
+                      </motion.div>
+                    </React.Fragment>
+                  ));
+                })()}
                 {chat.pendingApprovals.map((approval) => (
                   <ToolApprovalCard
                     approval={approval}
@@ -372,6 +396,20 @@ export function AgentPanel({
           />
         </Chat>
       )}
+    </div>
+  );
+}
+
+/** Messenger-style divider marking where messages that arrived while the widget
+ *  was closed begin. */
+function NewMessagesDivider() {
+  return (
+    <div className="my-1 flex items-center gap-2" aria-label="New messages">
+      <span className="h-px flex-1 bg-border" />
+      <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+        New messages
+      </span>
+      <span className="h-px flex-1 bg-border" />
     </div>
   );
 }

@@ -4,7 +4,9 @@
 
 export { AgentApiClient, AgentApiError } from "./api-client";
 export { AgentComposer, type AgentComposerProps } from "./components/agent-composer";
+export { AgentImageLightbox, type AgentImageLightboxProps } from "./components/agent-image-lightbox";
 export { AgentPanel, type AgentPanelProps } from "./components/agent-panel";
+export { AgentVoiceRecorder, type AgentVoiceRecorderProps } from "./components/agent-voice-recorder";
 export { AgentWidget, type AgentWidgetProps } from "./components/agent-widget";
 export { ChatScroller, type ChatScrollerProps } from "./components/chat-scroller";
 export { CopyButton, type CopyButtonProps } from "./components/copy-button";
@@ -18,9 +20,14 @@ export { defineAgentConfig } from "./config";
 export {
   acceptAttribute,
   acceptedExtensions,
+  attachmentsEnabled,
   DEFAULT_ACCEPT,
   fileUploadEnabled,
   formatBytes,
+  IMAGE_ACCEPT,
+  isImageFile,
+  type MediaCapabilities,
+  textExtensions,
   validateFile,
 } from "./file-support";
 export { groupMessages, type RenderItem, type ToolStep } from "./message-group";

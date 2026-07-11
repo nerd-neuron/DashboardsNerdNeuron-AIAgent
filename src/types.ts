@@ -50,13 +50,15 @@ export interface TasksBlock {
 
 export type MessageBlock = TableBlock | DocumentBlock | TasksBlock;
 
-/** A text file the user uploaded, as summarized on their message. */
+/** A file the user uploaded, as summarized on their message. */
 export interface AttachmentInfo {
   id: string;
   filename: string;
   format: string;
   size_bytes?: number;
   char_count?: number;
+  /** Presigned URL for image attachments (used for the transcript thumbnail). */
+  url?: string | null;
 }
 
 export interface ToolCallInfo {

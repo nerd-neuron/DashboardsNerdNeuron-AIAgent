@@ -86,6 +86,19 @@ export class AgentApiClient {
     return this.request<AgentPublicConfig>("/agent-mode/config/");
   }
 
+  /** Upload a recorded voice clip and get back the transcribed text. */
+  transcribe(audio: Blob): Promise<{ text: string }> {
+    const type = audio.type || "audio/webm";
+    const ext = type.includes("mp4") ? "mp4" : type.includes("ogg") ? "ogg" : type.includes("wav") ? "wav" : "webm";
+    const form = new FormData();
+    form.append("client_id", this.config.clientId);
+    form.append("audio", audio, `recording.${ext}`);
+    return this.request<{ text: string }>("/agent-mode/transcribe/", {
+      body: form,
+      method: "POST",
+    });
+  }
+
   sendMessage(
     message: string,
     conversationId?: string | null,

@@ -1,10 +1,12 @@
 "use client";
 
 import { Button, cn } from "@cntyclub/ui-react";
-import { ArrowUpIcon, FileTextIcon, PaperclipIcon, XIcon } from "lucide-react";
+import { ArrowUpIcon, FileTextIcon, MicIcon, PaperclipIcon, XIcon } from "lucide-react";
 import * as React from "react";
 
-import { formatBytes } from "../file-support";
+import { formatBytes, isImageFile } from "../file-support";
+import { AgentImageLightbox } from "./agent-image-lightbox";
+import { AgentVoiceRecorder } from "./agent-voice-recorder";
 
 export interface AgentComposerProps {
   value: string;
@@ -25,13 +27,27 @@ export interface AgentComposerProps {
   onPickFiles?: (files: File[]) => void;
   onRemoveFile?: (index: number) => void;
   acceptAttribute?: string;
+  /** Voice dictation. Provide `onTranscribe` (and enable) to show the mic. */
+  voiceEnabled?: boolean;
+  voiceMaxSeconds?: number;
+  onTranscribe?: (audio: Blob) => Promise<string>;
+  /** Surface a mic/transcription error to the panel's error banner. */
+  onError?: (message: string) => void;
+}
+
+/** Append dictated text to what's already typed, inserting a space when needed. */
+function appendText(current: string, addition: string): string {
+  if (!addition) return current;
+  if (!current) return addition;
+  return /\s$/.test(current) ? current + addition : `${current} ${addition}`;
 }
 
 /**
- * Chat composer with attachment support: auto-growing textarea, an attach
- * (paperclip) button, staged-file chips, and a send button. Enter submits,
- * Shift+Enter inserts a newline. Submitting is allowed when there is text OR at
- * least one staged file.
+ * Chat composer with attachment + voice support: auto-growing textarea, an attach
+ * (paperclip) button, staged-file chips (images shown first as thumbnails), a mic
+ * button, and a send button. Enter submits, Shift+Enter inserts a newline. Images
+ * can also be pasted from the clipboard. While recording, the input row is replaced
+ * by the voice recorder.
  */
 export function AgentComposer({
   acceptAttribute,
@@ -39,26 +55,30 @@ export function AgentComposer({
   className,
   disabled,
   files,
+  onError,
   onPickFiles,
   onRemoveFile,
   onSubmit,
+  onTranscribe,
   onValueChange,
   placeholder = "Ask anything…",
   value,
+  voiceEnabled,
+  voiceMaxSeconds = 600,
 }: AgentComposerProps) {
   const textareaRef = React.useRef<HTMLTextAreaElement>(null);
   const inputRef = React.useRef<HTMLInputElement>(null);
+  const [recording, setRecording] = React.useState(false);
+  const [lightboxSrc, setLightboxSrc] = React.useState<string | null>(null);
   const canSubmit = !disabled && !busy && (value.trim().length > 0 || files.length > 0);
+  const voiceAvailable = Boolean(voiceEnabled && onTranscribe);
 
   const submit = React.useCallback(() => {
     if (!canSubmit) return;
     onSubmit(value.trim());
-    // Keep the composer focused so the user can immediately type the next
-    // message (a button click, or re-render, would otherwise drop focus).
     textareaRef.current?.focus();
   }, [canSubmit, onSubmit, value]);
 
-  // Restore focus once a hard-disable (pending approval) clears.
   React.useEffect(() => {
     if (!disabled) textareaRef.current?.focus();
   }, [disabled]);
@@ -70,10 +90,47 @@ export function AgentComposer({
     textarea.style.height = `${Math.min(textarea.scrollHeight, 144)}px`;
   }, [value]);
 
+  // Object URLs for image thumbnails; revoked when the staged set changes.
+  const previews = React.useMemo(
+    () =>
+      files.map((file, originalIndex) => {
+        const image = isImageFile(file);
+        return { file, image, originalIndex, url: image ? URL.createObjectURL(file) : null };
+      }),
+    [files],
+  );
+  React.useEffect(
+    () => () => {
+      previews.forEach((preview) => preview.url && URL.revokeObjectURL(preview.url));
+    },
+    [previews],
+  );
+  // Images first, keeping each file's original index for removal.
+  const ordered = React.useMemo(
+    () => [...previews].sort((a, b) => Number(b.image) - Number(a.image)),
+    [previews],
+  );
+
   const handlePick = (event: React.ChangeEvent<HTMLInputElement>) => {
     const picked = Array.from(event.target.files ?? []);
     if (picked.length) onPickFiles?.(picked);
     event.target.value = ""; // allow re-picking the same file
+  };
+
+  const handlePaste = (event: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    if (!onPickFiles) return;
+    const images = Array.from(event.clipboardData?.files ?? []).filter((file) => file.type.startsWith("image/"));
+    if (images.length) {
+      event.preventDefault();
+      onPickFiles(images);
+    }
+  };
+
+  const finishRecording = (text: string) => {
+    setRecording(false);
+    if (text) onValueChange(appendText(value, text));
+    // Refocus after the recorder unmounts.
+    setTimeout(() => textareaRef.current?.focus(), 0);
   };
 
   return (
@@ -93,81 +150,135 @@ export function AgentComposer({
       >
         {files.length > 0 ? (
           <div className="flex flex-wrap gap-1.5 px-1 pt-1">
-            {files.map((file, index) => (
-              <span
-                className="flex max-w-52 items-center gap-1.5 rounded-lg border border-border/72 bg-muted/48 py-1 pr-1 pl-2 text-xs"
-                key={`${file.name}-${index}`}
-              >
-                <FileTextIcon className="size-3.5 shrink-0 text-muted-foreground" />
-                <span className="min-w-0 truncate">{file.name}</span>
-                <span className="shrink-0 text-muted-foreground">{formatBytes(file.size)}</span>
-                {onRemoveFile ? (
+            {ordered.map((preview) =>
+              preview.image && preview.url ? (
+                <span className="group relative" key={`${preview.file.name}-${preview.originalIndex}`}>
                   <button
-                    aria-label={`Remove ${file.name}`}
-                    className="flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-background hover:text-foreground [&_svg]:size-3"
-                    onClick={() => onRemoveFile(index)}
+                    aria-label={`Preview ${preview.file.name}`}
+                    className="block size-14 cursor-zoom-in overflow-hidden rounded-lg border border-border/72"
+                    onClick={() => setLightboxSrc(preview.url)}
                     type="button"
                   >
-                    <XIcon />
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img alt={preview.file.name} className="size-full object-cover" src={preview.url} />
                   </button>
-                ) : null}
-              </span>
-            ))}
+                  {onRemoveFile ? (
+                    <button
+                      aria-label={`Remove ${preview.file.name}`}
+                      className="-right-1.5 -top-1.5 absolute flex size-5 cursor-pointer items-center justify-center rounded-full border border-border bg-background text-muted-foreground shadow-sm hover:text-foreground [&_svg]:size-3"
+                      onClick={() => onRemoveFile(preview.originalIndex)}
+                      type="button"
+                    >
+                      <XIcon />
+                    </button>
+                  ) : null}
+                </span>
+              ) : (
+                <span
+                  className="flex max-w-52 items-center gap-1.5 rounded-lg border border-border/72 bg-muted/48 py-1 pr-1 pl-2 text-xs"
+                  key={`${preview.file.name}-${preview.originalIndex}`}
+                >
+                  <FileTextIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                  <span className="min-w-0 truncate">{preview.file.name}</span>
+                  <span className="shrink-0 text-muted-foreground">{formatBytes(preview.file.size)}</span>
+                  {onRemoveFile ? (
+                    <button
+                      aria-label={`Remove ${preview.file.name}`}
+                      className="flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-background hover:text-foreground [&_svg]:size-3"
+                      onClick={() => onRemoveFile(preview.originalIndex)}
+                      type="button"
+                    >
+                      <XIcon />
+                    </button>
+                  ) : null}
+                </span>
+              ),
+            )}
           </div>
         ) : null}
 
-        <div className="flex items-end gap-1.5">
-          {onPickFiles ? (
-            <>
-              <input
-                accept={acceptAttribute}
-                className="hidden"
-                multiple
-                onChange={handlePick}
-                ref={inputRef}
-                type="file"
-              />
+        {recording && onTranscribe ? (
+          <AgentVoiceRecorder
+            maxSeconds={voiceMaxSeconds}
+            onCancel={() => {
+              setRecording(false);
+              setTimeout(() => textareaRef.current?.focus(), 0);
+            }}
+            onDone={finishRecording}
+            onError={(message) => onError?.(message)}
+            transcribe={onTranscribe}
+          />
+        ) : (
+          <div className="flex items-end gap-1.5">
+            {onPickFiles ? (
+              <>
+                <input
+                  accept={acceptAttribute}
+                  className="hidden"
+                  multiple
+                  onChange={handlePick}
+                  ref={inputRef}
+                  type="file"
+                />
+                <Button
+                  aria-label="Attach files"
+                  className="shrink-0 self-center"
+                  disabled={disabled}
+                  onClick={() => inputRef.current?.click()}
+                  size="icon-sm"
+                  type="button"
+                  variant="ghost"
+                >
+                  <PaperclipIcon />
+                </Button>
+              </>
+            ) : null}
+
+            <textarea
+              className="max-h-36 min-h-8 flex-1 resize-none self-center bg-transparent py-1.5 pl-1.5 text-sm outline-none placeholder:text-muted-foreground"
+              disabled={disabled}
+              onChange={(event) => onValueChange(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.shiftKey) {
+                  event.preventDefault();
+                  submit();
+                }
+              }}
+              onPaste={onPickFiles ? handlePaste : undefined}
+              placeholder={placeholder}
+              ref={textareaRef}
+              rows={1}
+              value={value}
+            />
+
+            {voiceAvailable ? (
               <Button
-                aria-label="Attach files"
+                aria-label="Record voice"
                 className="shrink-0 self-center"
                 disabled={disabled}
-                onClick={() => inputRef.current?.click()}
+                onClick={() => setRecording(true)}
                 size="icon-sm"
                 type="button"
                 variant="ghost"
               >
-                <PaperclipIcon />
+                <MicIcon />
               </Button>
-            </>
-          ) : null}
+            ) : null}
 
-          <textarea
-            className="max-h-36 min-h-8 flex-1 resize-none self-center bg-transparent py-1.5 pl-1.5 text-sm outline-none placeholder:text-muted-foreground"
-            disabled={disabled}
-            onChange={(event) => onValueChange(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey) {
-                event.preventDefault();
-                submit();
-              }
-            }}
-            placeholder={placeholder}
-            ref={textareaRef}
-            rows={1}
-            value={value}
-          />
-
-          <Button
-            aria-label="Send message"
-            className="shrink-0 rounded-full before:rounded-full"
-            disabled={!canSubmit}
-            size="icon-sm"
-            type="submit"
-          >
-            <ArrowUpIcon />
-          </Button>
-        </div>
+            <Button
+              aria-label="Send message"
+              className="shrink-0 rounded-full before:rounded-full"
+              disabled={!canSubmit}
+              size="icon-sm"
+              type="submit"
+            >
+              <ArrowUpIcon />
+            </Button>
+          </div>
+        )}
       </div>
+
+      <AgentImageLightbox onClose={() => setLightboxSrc(null)} src={lightboxSrc} />
     </form>
   );
 }

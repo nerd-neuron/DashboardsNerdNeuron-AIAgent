@@ -50,6 +50,7 @@ export interface AgentChatState {
 
 export interface AgentChatActions {
   send: (text: string, files?: File[]) => Promise<void>;
+  transcribe: (audio: Blob) => Promise<string>;
   resolveApproval: (callId: string, approve: boolean) => Promise<void>;
   newChat: () => void;
   openConversation: (conversationId: string) => Promise<void>;
@@ -234,6 +235,14 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
     [applyResponse, client, conversationId, handleFailure, handleStreamEvent, sending, streamingEnabled],
   );
 
+  const transcribe = React.useCallback(
+    async (audio: Blob): Promise<string> => {
+      const { text } = await client.transcribe(audio);
+      return text;
+    },
+    [client],
+  );
+
   const resolveApproval = React.useCallback(
     async (callId: string, approve: boolean) => {
       if (resolvingApprovalId) return;
@@ -328,5 +337,6 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
     resolvingApprovalId,
     send,
     sending,
+    transcribe,
   };
 }

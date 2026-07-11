@@ -64,6 +64,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/agent-mode/transcribe/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Transcribe voice to text
+         * @description Accepts a single audio clip via multipart/form-data (field `audio`) and returns the transcribed text for the composer. Requires the agent to have a Voice provider configured.
+         */
+        post: operations["agent_transcribe"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/agent-mode/conversations/": {
         parameters: {
             query?: never;
@@ -169,6 +189,16 @@ export interface components {
             description: string;
             has_mcp: boolean;
             is_public: boolean;
+            voice_enabled: boolean;
+            vision_enabled: boolean;
+            voice_max_seconds: number;
+            voice_max_file_mb: number;
+            vision_max_file_mb: number;
+            image_formats: string[];
+        };
+        /** @description Response from the voice transcription endpoint. */
+        TranscribeResponse: {
+            text: string;
         };
         /** @description Input for POST /agent-mode/approvals/<id>/resolve/. */
         ApprovalRequestRequest: {
@@ -280,6 +310,32 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentPublicConfig"];
+                };
+            };
+        };
+    };
+    agent_transcribe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    audio: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TranscribeResponse"];
                 };
             };
         };

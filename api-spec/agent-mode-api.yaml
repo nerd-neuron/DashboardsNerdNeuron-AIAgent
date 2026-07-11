@@ -88,6 +88,36 @@ paths:
               schema:
                 $ref: '#/components/schemas/AgentPublicConfig'
           description: ''
+  /agent-mode/transcribe/:
+    post:
+      operationId: agent_transcribe
+      description: Accepts a single audio clip via multipart/form-data (field `audio`)
+        and returns the transcribed text for the composer. Requires the agent to have
+        a Voice provider configured.
+      summary: Transcribe voice to text
+      tags:
+      - Agent Mode
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                audio:
+                  type: string
+                  format: binary
+              required:
+              - audio
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TranscribeResponse'
+          description: ''
   /agent-mode/conversations/:
     get:
       operationId: agent_conversations_list
@@ -263,11 +293,39 @@ components:
           type: boolean
         is_public:
           type: boolean
+        voice_enabled:
+          type: boolean
+        vision_enabled:
+          type: boolean
+        voice_max_seconds:
+          type: integer
+        voice_max_file_mb:
+          type: integer
+        vision_max_file_mb:
+          type: integer
+        image_formats:
+          type: array
+          items:
+            type: string
       required:
       - description
       - has_mcp
+      - image_formats
       - is_public
       - name
+      - vision_enabled
+      - vision_max_file_mb
+      - voice_enabled
+      - voice_max_file_mb
+      - voice_max_seconds
+    TranscribeResponse:
+      type: object
+      description: Response from the voice transcription endpoint.
+      properties:
+        text:
+          type: string
+      required:
+      - text
     ApprovalRequestRequest:
       type: object
       description: Input for POST /agent-mode/approvals/<id>/resolve/.

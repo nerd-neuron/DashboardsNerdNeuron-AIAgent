@@ -31,7 +31,7 @@ import {
 import { motion } from "motion/react";
 import * as React from "react";
 
-import { acceptAttribute, fileUploadEnabled, validateFile } from "../file-support";
+import { acceptAttribute, attachmentsEnabled, validateFile, type MediaCapabilities } from "../file-support";
 import { groupMessages } from "../message-group";
 import type { AgentChatActions, AgentChatState } from "../use-agent-chat";
 import type { AgentConfig } from "../types";
@@ -81,7 +81,13 @@ export function AgentPanel({
   const dragDepth = React.useRef(0);
 
   const agentName = config.agentName ?? chat.agentInfo?.name ?? "Assistant";
-  const uploadEnabled = fileUploadEnabled(config);
+  // Vision/voice are gated by the backend (the agent must have the matching
+  // provider configured); read them from the fetched config.
+  const caps: MediaCapabilities = {
+    visionEnabled: chat.agentInfo?.vision_enabled,
+    visionMaxMb: chat.agentInfo?.vision_max_file_mb,
+  };
+  const uploadEnabled = attachmentsEnabled(config, caps);
   const suggestions = config.suggestions ?? [
     "What can you help me with?",
     "Give me a quick summary of my data.",
@@ -92,7 +98,7 @@ export function AgentPanel({
       const accepted: File[] = [];
       let rejection: string | null = null;
       for (const file of incoming) {
-        const error = validateFile(config, file);
+        const error = validateFile(config, file, caps);
         if (error) {
           rejection = error;
           continue;
@@ -102,7 +108,7 @@ export function AgentPanel({
       setUploadError(rejection);
       if (accepted.length) setFiles((current) => [...current, ...accepted].slice(0, 10));
     },
-    [config],
+    [config, caps.visionEnabled, caps.visionMaxMb],
   );
 
   const removeFile = React.useCallback((index: number) => {
@@ -175,8 +181,8 @@ export function AgentPanel({
         <div className="pointer-events-none absolute inset-0 z-40 flex flex-col items-center justify-center gap-2 bg-background/85 backdrop-blur-sm">
           <div className="flex flex-col items-center gap-2 rounded-2xl border-2 border-primary/40 border-dashed px-8 py-6 text-center">
             <UploadCloudIcon className="size-8 text-primary" />
-            <div className="font-medium text-sm">Drop text files to attach</div>
-            <div className="text-muted-foreground text-xs">{acceptAttribute(config).replaceAll(",", " · ")}</div>
+            <div className="font-medium text-sm">Drop files to attach</div>
+            <div className="text-muted-foreground text-xs">{acceptAttribute(config, caps).replaceAll(",", " · ")}</div>
           </div>
         </div>
       ) : null}
@@ -378,14 +384,16 @@ export function AgentPanel({
           ) : null}
 
           <AgentComposer
-            acceptAttribute={acceptAttribute(config)}
+            acceptAttribute={acceptAttribute(config, caps)}
             busy={busy}
             className={cn(agentMode && "mx-auto w-full max-w-3xl")}
             disabled={chat.pendingApprovals.length > 0}
             files={files}
+            onError={setUploadError}
             onPickFiles={uploadEnabled ? addFiles : undefined}
             onRemoveFile={removeFile}
             onSubmit={handleSubmit}
+            onTranscribe={chat.transcribe}
             onValueChange={setDraft}
             placeholder={
               chat.pendingApprovals.length > 0
@@ -393,6 +401,8 @@ export function AgentPanel({
                 : `Ask ${agentName}…`
             }
             value={draft}
+            voiceEnabled={chat.agentInfo?.voice_enabled}
+            voiceMaxSeconds={chat.agentInfo?.voice_max_seconds}
           />
         </Chat>
       )}

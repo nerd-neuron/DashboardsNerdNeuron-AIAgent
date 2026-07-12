@@ -20,6 +20,7 @@ import {
   TooltipTrigger,
 } from "@cntyclub/ui-react";
 import {
+  ChevronsRightIcon,
   HistoryIcon,
   Maximize2Icon,
   Minimize2Icon,
@@ -55,6 +56,12 @@ export interface AgentPanelProps {
   onAlwaysApprove: (toolName: string) => void;
   /** Message id to render a "New messages" divider before (arrived while closed). */
   newMessageAnchorId?: string | null;
+  /**
+   * Render the close control as a "collapse to the right" affordance (two right
+   * chevrons) instead of an ✕. Used by the docked presentation, where closing
+   * collapses the panel to the side rather than dismissing a dialog.
+   */
+  collapseToSide?: boolean;
   className?: string;
 }
 
@@ -67,6 +74,7 @@ export function AgentPanel({
   canToggleAgentMode,
   chat,
   className,
+  collapseToSide,
   config,
   newMessageAnchorId,
   onAlwaysApprove,
@@ -252,8 +260,13 @@ export function AgentPanel({
           </Tooltip>
         ) : null}
 
-        <Button aria-label="Close" onClick={onClose} size="icon-sm" variant="ghost">
-          <XIcon />
+        <Button
+          aria-label={collapseToSide ? "Collapse agent" : "Close"}
+          onClick={onClose}
+          size="icon-sm"
+          variant="ghost"
+        >
+          {collapseToSide ? <ChevronsRightIcon /> : <XIcon />}
         </Button>
         </ChatHeaderActions>
       </ChatHeader>

@@ -215,7 +215,11 @@ export function AgentWidget({
     if (!mapping) return;
     const args = findToolArguments(messages, latest);
     const path = mapping.buildRoute ? mapping.buildRoute(args) : mapping.route;
-    if (path) config.navigate(path);
+    if (!path) return;
+    const scrollTo = typeof mapping.scrollTo === "function" ? mapping.scrollTo(args) : mapping.scrollTo;
+    // The host skips the push when already on `path` (no reload) and scrolls to
+    // the working section either way.
+    config.navigate(path, { scrollTo: scrollTo ?? null });
   }, [config, fullscreen, messages, open]);
 
   const closePanel = React.useCallback(() => {
@@ -305,6 +309,7 @@ export function AgentWidget({
                 canToggleAgentMode={false}
                 chat={chat}
                 className="flex-1"
+                collapseToSide
                 config={config}
                 newMessageAnchorId={anchorId}
                 onAlwaysApprove={alwaysApprove.setAlwaysApprove}

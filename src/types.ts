@@ -173,6 +173,13 @@ export interface AgentPageMapping {
    * Return null to skip navigation for that call.
    */
   buildRoute?: (args: Record<string, unknown>) => string | null;
+  /**
+   * Optional CSS selector for the element to scroll into view once the page is
+   * shown (or immediately, when already on it). A static string, or a builder
+   * that derives it from the tool arguments. Give the target element a little
+   * `scroll-margin-top` so it doesn't sit flush against the top.
+   */
+  scrollTo?: string | ((args: Record<string, unknown>) => string | null);
 }
 
 export interface AgentConfig {
@@ -188,8 +195,14 @@ export interface AgentConfig {
   tagline?: string;
   /** Suggested prompts shown on the empty state. */
   suggestions?: string[];
-  /** Navigate the host app (e.g. Next router push). Enables page-follow in popup mode. */
-  navigate?: (path: string) => void;
+  /**
+   * Navigate the host app (e.g. Next router push). Enables page-follow.
+   * `options.scrollTo` is a CSS selector the host should scroll into view after
+   * landing (see {@link AgentPageMapping.scrollTo}). Implementations should
+   * **skip the navigation when already on `path`** (and just scroll) so the
+   * current page isn't needlessly reloaded.
+   */
+  navigate?: (path: string, options?: { scrollTo?: string | null }) => void;
   /** Tool → page mappings used for page-follow navigation and hints. */
   pages?: AgentPageMapping[];
   /**

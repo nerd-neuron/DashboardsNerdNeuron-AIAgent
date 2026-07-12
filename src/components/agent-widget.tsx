@@ -15,6 +15,17 @@ export interface AgentWidgetProps {
   /** Controlled open state (optional). */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /**
+   * How the panel is presented:
+   * - `"floating"` (default): a launcher button + a popup/fullscreen panel,
+   *   positioned by the widget itself (fixed to a screen corner).
+   * - `"docked"`: no launcher; the panel fills its parent element so the host
+   *   can place it in the layout (e.g. a resizable side pane on desktop, or a
+   *   fullscreen overlay on smaller screens). Open state is controlled by the
+   *   host via `open`/`onOpenChange`. Page-follow navigation stays enabled so
+   *   the agent can drive the main view alongside the chat.
+   */
+  presentation?: "floating" | "docked";
 }
 
 /** Only "final" assistant/tool messages count as unread (skip streaming stubs). */
@@ -36,10 +47,16 @@ function isUnreadable(message: AgentMessage): boolean {
  * corner; size morph between popup and fullscreen). All colors come from the
  * host app's UI-kit theme tokens.
  */
-export function AgentWidget({ config, onOpenChange, open: controlledOpen }: AgentWidgetProps) {
+export function AgentWidget({
+  config,
+  onOpenChange,
+  open: controlledOpen,
+  presentation = "floating",
+}: AgentWidgetProps) {
   const behavior = config.behavior ?? {};
   const position = config.appearance?.position ?? "bottom-right";
   const isControlled = controlledOpen !== undefined;
+  const isDocked = presentation === "docked";
   const storageKey = `cc-agent-open:${config.clientId}`;
 
   const [uncontrolledOpen, setUncontrolledOpen] = React.useState(false);
@@ -85,7 +102,12 @@ export function AgentWidget({ config, onOpenChange, open: controlledOpen }: Agen
   // panel never flashes empty before its history arrives.
   const bootRef = React.useRef(false);
   React.useEffect(() => {
-    if (isControlled || bootRef.current) return;
+    if (bootRef.current) return;
+    // Controlled *floating* widgets skip bootstrap. Docked widgets are
+    // controlled too, but still load their last conversation so history is
+    // there the moment they dock — we just never auto-open them (the host
+    // owns the open state).
+    if (isControlled && !isDocked) return;
     bootRef.current = true;
     let cancelled = false;
     void (async () => {
@@ -95,18 +117,20 @@ export function AgentWidget({ config, onOpenChange, open: controlledOpen }: Agen
         if (list.length) await chat.openConversation(list[0].id);
         if (cancelled) return;
       }
-      let shouldOpen = behavior.initialOpen ?? false;
-      if (behavior.persistOpenState) {
-        try {
-          const stored = window.localStorage.getItem(storageKey);
-          if (stored !== null) shouldOpen = stored === "1"; // persisted choice wins
-        } catch {
-          /* ignore storage errors */
+      if (!isControlled) {
+        let shouldOpen = behavior.initialOpen ?? false;
+        if (behavior.persistOpenState) {
+          try {
+            const stored = window.localStorage.getItem(storageKey);
+            if (stored !== null) shouldOpen = stored === "1"; // persisted choice wins
+          } catch {
+            /* ignore storage errors */
+          }
         }
-      }
-      if (shouldOpen) {
-        setUncontrolledOpen(true);
-        onOpenChange?.(true);
+        if (shouldOpen) {
+          setUncontrolledOpen(true);
+          onOpenChange?.(true);
+        }
       }
       setBootstrapDone(true);
     })();
@@ -200,7 +224,7 @@ export function AgentWidget({ config, onOpenChange, open: controlledOpen }: Agen
   }, [setOpen]);
 
   const transformOrigin = position === "bottom-left" ? "bottom left" : "bottom right";
-  const launcherHidden = open || config.appearance?.hideLauncher;
+  const launcherHidden = open || config.appearance?.hideLauncher || isDocked;
 
   return (
     <TooltipProvider>
@@ -264,6 +288,34 @@ export function AgentWidget({ config, onOpenChange, open: controlledOpen }: Agen
         ) : null}
       </AnimatePresence>
 
+      {/* Docked panel — fills the host-provided container (open state). */}
+      {isDocked ? (
+        <AnimatePresence>
+          {open ? (
+            <motion.div
+              key="agent-docked"
+              initial={{ opacity: 0, x: 28 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: 28 }}
+              transition={{ type: "spring", stiffness: 260, damping: 30 }}
+              className="flex h-full w-full flex-col overflow-hidden bg-background"
+            >
+              <AgentPanel
+                agentMode={false}
+                canToggleAgentMode={false}
+                chat={chat}
+                className="flex-1"
+                config={config}
+                newMessageAnchorId={anchorId}
+                onAlwaysApprove={alwaysApprove.setAlwaysApprove}
+                onClose={closePanel}
+                onToggleAgentMode={() => {}}
+              />
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
+      ) : (
+        <>
       {/* Panel (open state) */}
       <AnimatePresence>
         {open ? (
@@ -311,6 +363,8 @@ export function AgentWidget({ config, onOpenChange, open: controlledOpen }: Agen
           </motion.div>
         ) : null}
       </AnimatePresence>
+        </>
+      )}
     </TooltipProvider>
   );
 }

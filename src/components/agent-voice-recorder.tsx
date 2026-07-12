@@ -20,6 +20,9 @@ export interface AgentVoiceRecorderProps {
 
 type Phase = "recording" | "review" | "transcribing";
 
+/** Number of bars in the live level meter. */
+const BAR_COUNT = 40;
+
 function formatClock(totalSeconds: number): string {
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = totalSeconds % 60;
@@ -53,9 +56,26 @@ export function AgentVoiceRecorder({ maxSeconds, transcribe, onDone, onCancel, o
   const audioUrlRef = React.useRef<string | null>(null);
   const audioRef = React.useRef<HTMLAudioElement | null>(null);
   const timerRef = React.useRef<ReturnType<typeof setInterval> | null>(null);
+  // Live level meter (ChatGPT-style scrolling bars).
+  const canvasRef = React.useRef<HTMLCanvasElement | null>(null);
+  const audioContextRef = React.useRef<AudioContext | null>(null);
+  const analyserRef = React.useRef<AnalyserNode | null>(null);
+  const rafRef = React.useRef<number | null>(null);
+  const levelsRef = React.useRef<number[]>(new Array(BAR_COUNT).fill(0));
   // Latest onError without retriggering the start effect.
   const onErrorRef = React.useRef(onError);
   onErrorRef.current = onError;
+
+  const stopMeter = React.useCallback(() => {
+    if (rafRef.current != null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    analyserRef.current = null;
+    const ctx = audioContextRef.current;
+    audioContextRef.current = null;
+    if (ctx && ctx.state !== "closed") void ctx.close().catch(() => {});
+  }, []);
 
   const stopTracks = React.useCallback(() => {
     streamRef.current?.getTracks().forEach((track) => track.stop());
@@ -64,6 +84,90 @@ export function AgentVoiceRecorder({ maxSeconds, transcribe, onDone, onCancel, o
       clearInterval(timerRef.current);
       timerRef.current = null;
     }
+    stopMeter();
+  }, [stopMeter]);
+
+  // Tap the mic stream through a Web-Audio analyser and animate a scrolling
+  // bar meter driven by the live signal amplitude (like ChatGPT's voice input).
+  const startMeter = React.useCallback((stream: MediaStream) => {
+    const Ctor: typeof AudioContext | undefined =
+      typeof window === "undefined"
+        ? undefined
+        : window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctor) return;
+    let context: AudioContext;
+    try {
+      context = new Ctor();
+    } catch {
+      return;
+    }
+    audioContextRef.current = context;
+    const source = context.createMediaStreamSource(stream);
+    const analyser = context.createAnalyser();
+    analyser.fftSize = 1024;
+    analyser.smoothingTimeConstant = 0.75;
+    source.connect(analyser);
+    analyserRef.current = analyser;
+    levelsRef.current = new Array(BAR_COUNT).fill(0);
+
+    const buffer = new Uint8Array(analyser.fftSize);
+
+    const draw = () => {
+      const canvas = canvasRef.current;
+      const activeAnalyser = analyserRef.current;
+      if (!canvas || !activeAnalyser) return;
+      const ctx2d = canvas.getContext("2d");
+      if (!ctx2d) return;
+
+      activeAnalyser.getByteTimeDomainData(buffer);
+      let sumSquares = 0;
+      for (let i = 0; i < buffer.length; i += 1) {
+        const centered = (buffer[i] - 128) / 128;
+        sumSquares += centered * centered;
+      }
+      const rms = Math.sqrt(sumSquares / buffer.length);
+      // Boost + clamp so quiet speech still reads without clipping the loud end.
+      const level = Math.min(1, rms * 3.2);
+
+      const levels = levelsRef.current;
+      levels.push(level);
+      levels.shift();
+
+      const dpr = Math.min(2, typeof window === "undefined" ? 1 : window.devicePixelRatio || 1);
+      const cssWidth = canvas.clientWidth || 1;
+      const cssHeight = canvas.clientHeight || 1;
+      const pxWidth = Math.round(cssWidth * dpr);
+      const pxHeight = Math.round(cssHeight * dpr);
+      if (canvas.width !== pxWidth) canvas.width = pxWidth;
+      if (canvas.height !== pxHeight) canvas.height = pxHeight;
+
+      ctx2d.clearRect(0, 0, pxWidth, pxHeight);
+      ctx2d.fillStyle = getComputedStyle(canvas).color || "currentColor";
+
+      const gap = Math.max(1, pxWidth / BAR_COUNT / 3);
+      const barWidth = Math.max(1, (pxWidth - gap * (BAR_COUNT - 1)) / BAR_COUNT);
+      const midY = pxHeight / 2;
+      const minBar = Math.max(1, dpr);
+      const radius = barWidth / 2;
+
+      for (let i = 0; i < BAR_COUNT; i += 1) {
+        const value = levels[i];
+        const barHeight = Math.max(minBar, value * pxHeight);
+        const x = i * (barWidth + gap);
+        const y = midY - barHeight / 2;
+        if (typeof ctx2d.roundRect === "function") {
+          ctx2d.beginPath();
+          ctx2d.roundRect(x, y, barWidth, barHeight, Math.min(radius, barHeight / 2));
+          ctx2d.fill();
+        } else {
+          ctx2d.fillRect(x, y, barWidth, barHeight);
+        }
+      }
+
+      rafRef.current = requestAnimationFrame(draw);
+    };
+
+    rafRef.current = requestAnimationFrame(draw);
   }, []);
 
   // Begin capturing on mount; clean everything up on unmount.
@@ -83,6 +187,7 @@ export function AgentVoiceRecorder({ maxSeconds, transcribe, onDone, onCancel, o
           return;
         }
         streamRef.current = stream;
+        startMeter(stream);
         const mimeType = pickMimeType();
         const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
         recorderRef.current = recorder;
@@ -174,16 +279,16 @@ export function AgentVoiceRecorder({ maxSeconds, transcribe, onDone, onCancel, o
     >
       {phase === "recording" ? (
         <>
-          <span className="flex items-center gap-2 text-sm">
+          <span className="flex shrink-0 items-center gap-2 text-sm">
             <motion.span
               animate={{ opacity: [1, 0.35, 1] }}
               className="size-2.5 rounded-full bg-destructive"
               transition={{ duration: 1.2, repeat: Infinity }}
             />
             <span className="font-medium tabular-nums">{formatClock(elapsed)}</span>
-            <span className="text-muted-foreground">/ {formatClock(maxSeconds)}</span>
           </span>
-          <span className="flex-1" />
+          {/* Live signal meter — scrolls right-to-left; color follows text-foreground. */}
+          <canvas aria-hidden className="h-6 min-w-0 flex-1 text-foreground/80" ref={canvasRef} />
           <Button aria-label="Discard recording" onClick={onCancel} size="icon-sm" type="button" variant="ghost">
             <Trash2Icon />
           </Button>

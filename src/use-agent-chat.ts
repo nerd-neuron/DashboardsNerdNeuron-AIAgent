@@ -40,6 +40,9 @@ function buildOptimisticUserMessage(text: string, files?: File[]): AgentMessage 
 export interface AgentChatState {
   agentInfo: AgentPublicConfig | null;
   conversationId: string | null;
+  /** Increments each time the transcript is loaded/replaced wholesale
+   * (open a saved conversation, start a new chat). Not bumped by live sends. */
+  conversationEpoch: number;
   conversations: ConversationSummary[];
   messages: AgentMessage[];
   pendingApprovals: PendingApproval[];
@@ -68,6 +71,11 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
 
   const [agentInfo, setAgentInfo] = React.useState<AgentPublicConfig | null>(null);
   const [conversationId, setConversationId] = React.useState<string | null>(null);
+  // Bumped only when the transcript is loaded/replaced wholesale — opening a
+  // saved conversation or starting a new chat. Live sends never touch it. The
+  // widget uses it to re-baseline page-follow so restoring a past conversation
+  // never navigates; only tool calls that arrive afterwards do.
+  const [conversationEpoch, setConversationEpoch] = React.useState(0);
   const [conversations, setConversations] = React.useState<ConversationSummary[]>([]);
   const [messages, setMessages] = React.useState<AgentMessage[]>([]);
   const [pendingApprovals, setPendingApprovals] = React.useState<PendingApproval[]>([]);
@@ -278,6 +286,7 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
     setMessages([]);
     setPendingApprovals([]);
     setError(null);
+    setConversationEpoch((e) => e + 1);
   }, []);
 
   const refreshConversations = React.useCallback(async (): Promise<ConversationSummary[]> => {
@@ -299,6 +308,7 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
         setConversationId(id);
         setMessages(payload.messages ?? []);
         setPendingApprovals(payload.pending_approvals ?? []);
+        setConversationEpoch((e) => e + 1);
       } catch (err) {
         handleFailure(err);
       }
@@ -325,6 +335,7 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
     agentInfo,
     clearError,
     conversationId,
+    conversationEpoch,
     conversations,
     deleteConversation,
     error,

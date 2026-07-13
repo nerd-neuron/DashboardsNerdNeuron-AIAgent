@@ -204,11 +204,28 @@ export function AgentWidget({
   }, [messages, onWriteSuccess]);
 
   // ----- page-follow navigation (popup mode only) -----
+  // Only tool calls that arrive LIVE in the current session drive navigation.
+  // Opening the agent (which restores the last conversation) or switching to a
+  // saved conversation must NOT yank the page to whatever that transcript last
+  // looked at. We track the chat's `conversationEpoch` — bumped only on a
+  // wholesale transcript load — and on each new epoch we adopt the current tail
+  // tool call as the baseline WITHOUT navigating; only tool calls appended
+  // afterwards (a live send) trigger page-follow.
   const lastNavigatedMessageId = React.useRef<string | null>(null);
+  const navEpochRef = React.useRef<number>(-1);
   React.useEffect(() => {
     if (!open || fullscreen || !config.navigate || !config.pages?.length) return;
     const toolMessages = messages.filter((message) => message.role === "tool");
     const latest = toolMessages[toolMessages.length - 1];
+
+    // New transcript loaded (open/restore/switch/new chat): baseline to its
+    // tail and bail — restoring a conversation never navigates.
+    if (navEpochRef.current !== chat.conversationEpoch) {
+      navEpochRef.current = chat.conversationEpoch;
+      lastNavigatedMessageId.current = latest?.id ?? null;
+      return;
+    }
+
     if (!latest || latest.id === lastNavigatedMessageId.current) return;
     lastNavigatedMessageId.current = latest.id;
     const mapping = config.pages.find((page) => page.tools.includes(latest.tool_name ?? ""));
@@ -220,7 +237,7 @@ export function AgentWidget({
     // The host skips the push when already on `path` (no reload) and scrolls to
     // the working section either way.
     config.navigate(path, { scrollTo: scrollTo ?? null });
-  }, [config, fullscreen, messages, open]);
+  }, [chat.conversationEpoch, config, fullscreen, messages, open]);
 
   const closePanel = React.useCallback(() => {
     setOpen(false);

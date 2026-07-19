@@ -3,3 +3,4 @@ allowBuilds:
 minimumReleaseAgeExclude:
   - '@cntyclub/ui-react@0.3.0'
   - '@cntyclub/ui-react@0.10.3'
+  - '@cntyclub/ui-react@0.10.4'

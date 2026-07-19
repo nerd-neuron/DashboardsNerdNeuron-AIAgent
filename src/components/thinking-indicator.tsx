@@ -1,6 +1,6 @@
 "use client";
 
-import { cn } from "@cntyclub/ui-react";
+import { AuroraText, cn } from "@cntyclub/ui-react";
 import * as React from "react";
 
 /** Words cycled beside the typing dots so the wait feels alive (Claude-style). */
@@ -54,13 +54,13 @@ export function ThinkingIndicator({ className, intervalMs = 1800, phrases }: Thi
         <span className="size-1.5 animate-bounce rounded-full bg-muted-foreground/60 [animation-delay:300ms]" />
       </span>
       <span
-        className="fade-in-0 animate-in text-muted-foreground text-xs duration-300"
+        className="fade-in-0 animate-in text-xs font-medium duration-300"
         // Re-key so the fade replays on each word change.
         key={index}
       >
-        {/* No trailing "…" — the three bouncing dots on the left already carry
-            the "in progress" motion; a static ellipsis just doubled it up. */}
-        {words[index]}
+        {/* Animated RGB gradient phrase (CSS-only, light enough for mobile).
+            No trailing "…" — the three bouncing dots already carry the motion. */}
+        <AuroraText>{words[index]}</AuroraText>
       </span>
     </div>
   );

@@ -16,8 +16,8 @@ importers:
         version: 12.42.2(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
     devDependencies:
       '@cntyclub/ui-react':
-        specifier: ^0.10.3
-        version: 0.10.3(@floating-ui/dom@1.7.6)(@tiptap/extensions@3.27.1(@tiptap/core@3.27.1(@tiptap/pm@3.27.1))(@tiptap/pm@3.27.1))(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(immer@11.1.11)(react-dom@19.2.7(react@19.2.7))(react-is@16.13.1)(react@19.2.7)(redux@5.0.1)(use-sync-external-store@1.6.0(react@19.2.7))
+        specifier: ^0.10.4
+        version: 0.10.4(@floating-ui/dom@1.7.6)(@tiptap/extensions@3.27.1(@tiptap/core@3.27.1(@tiptap/pm@3.27.1))(@tiptap/pm@3.27.1))(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(immer@11.1.11)(react-dom@19.2.7(react@19.2.7))(react-is@16.13.1)(react@19.2.7)(redux@5.0.1)(use-sync-external-store@1.6.0(react@19.2.7))
       '@types/react':
         specifier: ^19.2.13
         version: 19.2.17
@@ -75,8 +75,8 @@ packages:
       '@types/react':
         optional: true
 
-  '@cntyclub/ui-react@0.10.3':
-    resolution: {integrity: sha512-8jPT8tfG/p+LnOTeOJChaVIfHmIcr77mwBJQ+QvrqEKkUBfZ+EDwW5Sn6XYhPsWRZeqPs789DDi1GUSwYvfhhA==}
+  '@cntyclub/ui-react@0.10.4':
+    resolution: {integrity: sha512-gY10TLss3Qe/j3yzA50QD+Pq4jajlTLI2GRI1cxlIJUgUnhHBVDCEKCJSwpmKb7LzfMCDmtUaIjmD5ndGs6ghA==}
     peerDependencies:
       react: ^19.0.0
       react-dom: ^19.0.0
@@ -1913,7 +1913,7 @@ snapshots:
     optionalDependencies:
       '@types/react': 19.2.17
 
-  '@cntyclub/ui-react@0.10.3(@floating-ui/dom@1.7.6)(@tiptap/extensions@3.27.1(@tiptap/core@3.27.1(@tiptap/pm@3.27.1))(@tiptap/pm@3.27.1))(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(immer@11.1.11)(react-dom@19.2.7(react@19.2.7))(react-is@16.13.1)(react@19.2.7)(redux@5.0.1)(use-sync-external-store@1.6.0(react@19.2.7))':
+  '@cntyclub/ui-react@0.10.4(@floating-ui/dom@1.7.6)(@tiptap/extensions@3.27.1(@tiptap/core@3.27.1(@tiptap/pm@3.27.1))(@tiptap/pm@3.27.1))(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(immer@11.1.11)(react-dom@19.2.7(react@19.2.7))(react-is@16.13.1)(react@19.2.7)(redux@5.0.1)(use-sync-external-store@1.6.0(react@19.2.7))':
     dependencies:
       '@base-ui/react': 1.1.0(@types/react@19.2.17)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
       '@headlessui/react': 2.2.10(react-dom@19.2.7(react@19.2.7))(react@19.2.7)

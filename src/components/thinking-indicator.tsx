@@ -58,7 +58,9 @@ export function ThinkingIndicator({ className, intervalMs = 1800, phrases }: Thi
         // Re-key so the fade replays on each word change.
         key={index}
       >
-        {words[index]} …
+        {/* No trailing "…" — the three bouncing dots on the left already carry
+            the "in progress" motion; a static ellipsis just doubled it up. */}
+        {words[index]}
       </span>
     </div>
   );

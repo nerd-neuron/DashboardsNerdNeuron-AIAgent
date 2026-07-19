@@ -47,7 +47,7 @@
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
-    "@cntyclub/ui-react": "^0.3.0",
+    "@cntyclub/ui-react": "^0.10.3",
     "@types/react": "^19.2.13",
     "@types/react-dom": "^19.2.3",
     "openapi-typescript": "^7.13.0",

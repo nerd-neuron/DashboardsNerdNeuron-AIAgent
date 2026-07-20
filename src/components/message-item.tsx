@@ -24,7 +24,7 @@ export function MessageItem({ message }: { message: AgentMessage }) {
     const images = attachments.filter((a) => isImageAttachment(a.format) && a.url);
     const others = attachments.filter((a) => !isImageAttachment(a.format) || !a.url);
     return (
-      <ChatMessage from="user">
+      <ChatMessage className="group" from="user">
         {images.length > 0 ? (
           <div className="flex flex-wrap justify-end gap-1.5">
             {images.map((attachment) => (
@@ -54,7 +54,26 @@ export function MessageItem({ message }: { message: AgentMessage }) {
             ))}
           </div>
         ) : null}
-        {message.content ? <ChatMessageBubble from="user">{message.content}</ChatMessageBubble> : null}
+        {/* `whitespace-pre-wrap` so the user's own line breaks survive (the bubble
+            otherwise collapses newlines to spaces). Trailing/leading blank lines
+            are already stripped at submit via `.trim()` in the composer. */}
+        {message.content ? (
+          <ChatMessageBubble className="whitespace-pre-wrap" from="user">
+            {message.content}
+          </ChatMessageBubble>
+        ) : null}
+        {/* Copy the user's own message. Hover/focus-revealed, right-aligned to
+            match the user bubble's side. */}
+        {message.content ? (
+          <div
+            className={cn(
+              "mt-0.5 flex justify-end opacity-0 transition-opacity",
+              "group-hover:opacity-100 focus-within:opacity-100",
+            )}
+          >
+            <CopyButton text={message.content} />
+          </div>
+        ) : null}
         <AgentImageLightbox onClose={() => setLightboxSrc(null)} src={lightboxSrc} />
       </ChatMessage>
     );
@@ -65,7 +84,22 @@ export function MessageItem({ message }: { message: AgentMessage }) {
     return (
       <ChatMessage className="group" from="assistant">
         <ChatMessageBubble from="assistant">
-          <Markdown>{message.content}</Markdown>
+          {/* Click any image the markdown rendered (e.g. an avatar/logo shown in
+              a table cell) to open it full-size. The <img> tags belong to the
+              library's Markdown component, so we catch the click via delegation
+              as it bubbles up. `cursor-zoom-in` hints it's tappable. */}
+          <div
+            className="[&_img]:cursor-zoom-in [&_img]:rounded-md"
+            onClick={(event) => {
+              const target = event.target as HTMLElement;
+              if (target.tagName !== "IMG") return;
+              const src = (target as HTMLImageElement).currentSrc || (target as HTMLImageElement).src;
+              if (src) setLightboxSrc(src);
+            }}
+            role="presentation"
+          >
+            <Markdown>{message.content}</Markdown>
+          </div>
         </ChatMessageBubble>
         {/* Copy the full reply (raw markdown). Hidden until the message is
             hovered/focused so it doesn't clutter the thread. Left-aligned under
@@ -78,6 +112,7 @@ export function MessageItem({ message }: { message: AgentMessage }) {
         >
           <CopyButton text={message.content} />
         </div>
+        <AgentImageLightbox onClose={() => setLightboxSrc(null)} src={lightboxSrc} />
       </ChatMessage>
     );
   }

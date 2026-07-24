@@ -1,7 +1,7 @@
 "use client";
 
-import { Button, cn } from "@cntyclub/ui-react";
-import { CheckIcon, Loader2Icon, PauseIcon, PlayIcon, SquareIcon, Trash2Icon } from "lucide-react";
+import { AuroraOrb, AuroraText, Button } from "@cntyclub/ui-react";
+import { CheckIcon, PauseIcon, PlayIcon, SquareIcon, Trash2Icon } from "lucide-react";
 import { motion } from "motion/react";
 import * as React from "react";
 
@@ -20,8 +20,17 @@ export interface AgentVoiceRecorderProps {
 
 type Phase = "recording" | "review" | "transcribing";
 
-/** Number of bars in the live level meter. */
-const BAR_COUNT = 40;
+/**
+ * Fixed bar geometry for the live level meter, in CSS px. The bars keep this
+ * exact (thin) width at every panel width — a wider panel shows MORE bars, not
+ * fatter ones, so the meter stays delicate in fullscreen Agent Mode.
+ */
+const BAR_WIDTH = 2;
+const BAR_GAP = 3;
+/** Level-history capacity, in samples (= bars). Plenty for any panel width. */
+const MAX_BARS = 1024;
+/** How many bars at the left (oldest) edge fade out so the strip ends softly. */
+const FADE_BARS = 12;
 
 function formatClock(totalSeconds: number): string {
   const minutes = Math.floor(totalSeconds / 60);
@@ -61,7 +70,7 @@ export function AgentVoiceRecorder({ maxSeconds, transcribe, onDone, onCancel, o
   const audioContextRef = React.useRef<AudioContext | null>(null);
   const analyserRef = React.useRef<AnalyserNode | null>(null);
   const rafRef = React.useRef<number | null>(null);
-  const levelsRef = React.useRef<number[]>(new Array(BAR_COUNT).fill(0));
+  const levelsRef = React.useRef<number[]>(new Array(MAX_BARS).fill(0));
   // Latest onError without retriggering the start effect.
   const onErrorRef = React.useRef(onError);
   onErrorRef.current = onError;
@@ -108,7 +117,7 @@ export function AgentVoiceRecorder({ maxSeconds, transcribe, onDone, onCancel, o
     analyser.smoothingTimeConstant = 0.75;
     source.connect(analyser);
     analyserRef.current = analyser;
-    levelsRef.current = new Array(BAR_COUNT).fill(0);
+    levelsRef.current = new Array(MAX_BARS).fill(0);
 
     const buffer = new Uint8Array(analyser.fftSize);
 
@@ -144,17 +153,24 @@ export function AgentVoiceRecorder({ maxSeconds, transcribe, onDone, onCancel, o
       ctx2d.clearRect(0, 0, pxWidth, pxHeight);
       ctx2d.fillStyle = getComputedStyle(canvas).color || "currentColor";
 
-      const gap = Math.max(1, pxWidth / BAR_COUNT / 3);
-      const barWidth = Math.max(1, (pxWidth - gap * (BAR_COUNT - 1)) / BAR_COUNT);
+      // Fixed-width thin bars; the count adapts to the canvas width, so a
+      // wider panel shows more history instead of stretching the bars.
+      const barWidth = BAR_WIDTH * dpr;
+      const slot = (BAR_WIDTH + BAR_GAP) * dpr;
+      const count = Math.max(1, Math.min(MAX_BARS, Math.floor((pxWidth + BAR_GAP * dpr) / slot)));
       const midY = pxHeight / 2;
-      const minBar = Math.max(1, dpr);
+      const minBar = barWidth; // silence renders as a small round dot
+      const maxBar = pxHeight * 0.92;
       const radius = barWidth / 2;
 
-      for (let i = 0; i < BAR_COUNT; i += 1) {
-        const value = levels[i];
-        const barHeight = Math.max(minBar, value * pxHeight);
-        const x = i * (barWidth + gap);
+      for (let i = 0; i < count; i += 1) {
+        // Newest sample sits flush at the right edge; older bars march left.
+        const value = levels[levels.length - count + i];
+        const barHeight = Math.max(minBar, value * maxBar);
+        const x = pxWidth - barWidth - (count - 1 - i) * slot;
         const y = midY - barHeight / 2;
+        // Soft fade on the oldest few bars so the strip ends gently.
+        ctx2d.globalAlpha = Math.min(1, (i + 1) / FADE_BARS);
         if (typeof ctx2d.roundRect === "function") {
           ctx2d.beginPath();
           ctx2d.roundRect(x, y, barWidth, barHeight, Math.min(radius, barHeight / 2));
@@ -163,6 +179,7 @@ export function AgentVoiceRecorder({ maxSeconds, transcribe, onDone, onCancel, o
           ctx2d.fillRect(x, y, barWidth, barHeight);
         }
       }
+      ctx2d.globalAlpha = 1;
 
       rafRef.current = requestAnimationFrame(draw);
     };
@@ -288,7 +305,7 @@ export function AgentVoiceRecorder({ maxSeconds, transcribe, onDone, onCancel, o
             <span className="font-medium tabular-nums">{formatClock(elapsed)}</span>
           </span>
           {/* Live signal meter — scrolls right-to-left; color follows text-foreground. */}
-          <canvas aria-hidden className="h-6 min-w-0 flex-1 text-foreground/80" ref={canvasRef} />
+          <canvas aria-hidden className="h-6 min-w-0 flex-1 text-foreground/70" ref={canvasRef} />
           <Button aria-label="Discard recording" onClick={onCancel} size="icon-sm" type="button" variant="ghost">
             <Trash2Icon />
           </Button>
@@ -317,9 +334,10 @@ export function AgentVoiceRecorder({ maxSeconds, transcribe, onDone, onCancel, o
       ) : null}
 
       {phase === "transcribing" ? (
-        <span className={cn("flex flex-1 items-center gap-2 text-muted-foreground text-sm")}>
-          <Loader2Icon className="size-4 animate-spin" />
-          Transcribing…
+        <span className="flex flex-1 items-center gap-2 font-medium text-sm">
+          {/* Aurora orb + gradient label, matching the ThinkingIndicator. */}
+          <AuroraOrb speed={1} state="working" />
+          <AuroraText>Transcribing</AuroraText>
         </span>
       ) : null}
     </motion.div>

@@ -39,16 +39,15 @@
   },
   "dependencies": {
     "lucide-react": "^0.561.0",
-    "motion": "^12.42.2",
-    "thinking-orbs": "0.1.1"
+    "motion": "^12.42.2"
   },
   "peerDependencies": {
-    "@cntyclub/ui-react": ">=0.3.0",
+    "@cntyclub/ui-react": ">=0.11.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
-    "@cntyclub/ui-react": "^0.10.4",
+    "@cntyclub/ui-react": "^0.11.0",
     "@types/react": "^19.2.13",
     "@types/react-dom": "^19.2.3",
     "openapi-typescript": "^7.13.0",

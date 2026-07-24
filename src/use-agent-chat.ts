@@ -157,18 +157,24 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
           break;
         case "user_message":
           setMessages((current) => {
-            if (current.some((message) => message.id === event.message.id)) {
-              return current.filter((message) => !message.id.startsWith(OPTIMISTIC_ID_PREFIX));
-            }
-            // Swap the optimistic placeholder in place (not remove + append):
-            // carrying its id as `client_key` keeps the bubble's React key
-            // stable, so the DOM node survives and the entry animation
-            // doesn't replay — no blink on send.
-            const index = current.findIndex((message) => message.id.startsWith(OPTIMISTIC_ID_PREFIX));
-            if (index === -1) return [...current, event.message];
-            const next = [...current];
-            next[index] = { ...event.message, client_key: next[index].client_key ?? next[index].id };
-            return next;
+            const settled = current.filter((message) => !message.id.startsWith(OPTIMISTIC_ID_PREFIX));
+            if (settled.some((message) => message.id === event.message.id)) return settled;
+            // Swap the in-flight placeholder — the LAST optimistic message —
+            // in place (not remove + append): carrying its id as `client_key`
+            // keeps the bubble's React key stable, so the DOM node survives
+            // and the entry animation doesn't replay — no blink on send.
+            // Stale placeholders left behind by earlier FAILED sends are
+            // dropped, otherwise they'd linger as phantom duplicates.
+            const optimistic = current.filter((message) => message.id.startsWith(OPTIMISTIC_ID_PREFIX));
+            const placeholder = optimistic[optimistic.length - 1];
+            if (!placeholder) return [...settled, event.message];
+            return current
+              .filter((message) => !message.id.startsWith(OPTIMISTIC_ID_PREFIX) || message.id === placeholder.id)
+              .map((message) =>
+                message.id === placeholder.id
+                  ? { ...event.message, client_key: placeholder.client_key ?? placeholder.id }
+                  : message,
+              );
           });
           break;
         case "text_delta": {

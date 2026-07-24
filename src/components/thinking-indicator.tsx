@@ -1,9 +1,7 @@
 "use client";
 
-import { AuroraText, cn } from "@cntyclub/ui-react";
+import { AuroraOrb, AuroraText, cn } from "@cntyclub/ui-react";
 import * as React from "react";
-
-import { AuroraOrb } from "./aurora-orb";
 
 /** Words cycled beside the typing dots so the wait feels alive (Claude-style). */
 const DEFAULT_PHRASES = [
@@ -53,7 +51,7 @@ export function ThinkingIndicator({ className, intervalMs = 1800, phrases }: Thi
     >
       {/* thinking-orbs "solving" orb, recolored with the same RGB stops as
           AuroraText so it reads as one piece with the phrase. */}
-      <AuroraOrb className="shrink-0" size={20} speed={0.7} state="solving" />
+      <AuroraOrb speed={0.7} state="solving" />
       <span
         className="fade-in-0 animate-in text-xs font-medium duration-300"
         // Re-key so the fade replays on each word change.

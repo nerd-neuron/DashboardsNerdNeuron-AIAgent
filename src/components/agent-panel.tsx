@@ -343,6 +343,19 @@ export function AgentPanel({
                         (it) => it.kind !== "tool-activity" && it.message.id === newMessageAnchorId,
                       )?.key
                     : undefined;
+                  // The reply being generated right now is the last assistant
+                  // text bubble while we're sending — it gets the typewriter.
+                  // (Once the send settles the bubble keeps the same key, so
+                  // `useSmoothText` finishes draining on its own.)
+                  let liveAssistantKey: string | null = null;
+                  if (chat.sending) {
+                    for (let i = grouped.length - 1; i >= 0; i -= 1) {
+                      if (grouped[i].kind === "assistant-text") {
+                        liveAssistantKey = grouped[i].key;
+                        break;
+                      }
+                    }
+                  }
                   return grouped.map((item) => (
                     <React.Fragment key={item.key}>
                       {item.key === anchorKey ? <NewMessagesDivider /> : null}
@@ -359,7 +372,7 @@ export function AgentPanel({
                             />
                           </ChatMessage>
                         ) : (
-                          <MessageItem message={item.message} />
+                          <MessageItem animate={item.key === liveAssistantKey} message={item.message} />
                         )}
                       </motion.div>
                     </React.Fragment>

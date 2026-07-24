@@ -6,6 +6,7 @@ import * as React from "react";
 
 import { IMAGE_ACCEPT } from "../file-support";
 import type { AgentMessage } from "../types";
+import { useSmoothText } from "../use-smooth-text";
 import { AgentImageLightbox } from "./agent-image-lightbox";
 import { CopyButton } from "./copy-button";
 
@@ -15,9 +16,14 @@ const isImageAttachment = (format: string) => IMAGE_ACCEPT.includes(`.${format.t
  * Renders a user or assistant *text* message. Tool activity (assistant
  * tool_calls and tool results) is grouped and rendered by `ToolActivityGroup`
  * via `groupMessages`, so this component ignores tool messages.
+ *
+ * `animate` marks the live reply currently streaming in: its text reveals with
+ * a smooth typewriter (see `useSmoothText`) instead of popping in per chunk.
  */
-export function MessageItem({ message }: { message: AgentMessage }) {
+export function MessageItem({ animate = false, message }: { animate?: boolean; message: AgentMessage }) {
   const [lightboxSrc, setLightboxSrc] = React.useState<string | null>(null);
+  // Called unconditionally (before the role branches) to keep hook order stable.
+  const displayed = useSmoothText(message.content ?? "", animate && message.role === "assistant");
 
   if (message.role === "user") {
     const attachments = message.attachments ?? [];
@@ -98,7 +104,7 @@ export function MessageItem({ message }: { message: AgentMessage }) {
             }}
             role="presentation"
           >
-            <Markdown>{message.content}</Markdown>
+            <Markdown>{displayed}</Markdown>
           </div>
         </ChatMessageBubble>
         {/* Copy the full reply (raw markdown). Hidden until the message is

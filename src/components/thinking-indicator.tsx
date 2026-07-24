@@ -52,14 +52,17 @@ export function ThinkingIndicator({ className, intervalMs = 1800, phrases }: Thi
     >
       {/* Stock monochrome "solving" orb — auto light/dark ink. */}
       <ThinkingOrb className="shrink-0" size={20} speed={0.7} state="solving" />
-      <span
-        className="fade-in-0 animate-in text-xs font-medium duration-300"
-        // Re-key so the fade replays on each word change.
-        key={index}
-      >
-        {/* Animated RGB gradient phrase (CSS-only, light enough for mobile).
-            No trailing "…" — the spinning ring already carries the motion. */}
-        <AuroraText>{words[index]}</AuroraText>
+      {/* Animated RGB gradient phrase. AuroraText stays mounted (no `key` on
+          it) so its gradient sweeps continuously instead of resetting on every
+          word change; a faster `speed` makes the color movement obvious. Only
+          the inner word span is re-keyed, so the fade still replays per word
+          while the sweep keeps running. */}
+      <span className="text-xs font-medium">
+        <AuroraText speed={2.2}>
+          <span className="fade-in-0 inline-block animate-in duration-300" key={index}>
+            {words[index]}
+          </span>
+        </AuroraText>
       </span>
     </div>
   );

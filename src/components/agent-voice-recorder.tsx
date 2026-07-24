@@ -1,6 +1,6 @@
 "use client";
 
-import { AuroraOrb, AuroraText, Button } from "@cntyclub/ui-react";
+import { Button, ThinkingOrb } from "@cntyclub/ui-react";
 import { CheckIcon, PauseIcon, PlayIcon, SquareIcon, Trash2Icon } from "lucide-react";
 import { motion } from "motion/react";
 import * as React from "react";
@@ -334,10 +334,10 @@ export function AgentVoiceRecorder({ maxSeconds, transcribe, onDone, onCancel, o
       ) : null}
 
       {phase === "transcribing" ? (
-        <span className="flex flex-1 items-center gap-2 font-medium text-sm">
-          {/* Aurora orb + gradient label, matching the ThinkingIndicator. */}
-          <AuroraOrb speed={1} state="working" />
-          <AuroraText>Transcribing</AuroraText>
+        <span className="flex flex-1 items-center gap-2 text-muted-foreground text-sm">
+          {/* Stock monochrome "working" orb — auto light/dark ink. */}
+          <ThinkingOrb className="shrink-0" size={20} speed={1} state="working" />
+          Transcribing…
         </span>
       ) : null}
     </motion.div>

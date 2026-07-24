@@ -1,6 +1,6 @@
 "use client";
 
-import { AuroraOrb, AuroraText, cn } from "@cntyclub/ui-react";
+import { AuroraText, cn, ThinkingOrb } from "@cntyclub/ui-react";
 import * as React from "react";
 
 /** Words cycled beside the typing dots so the wait feels alive (Claude-style). */
@@ -22,9 +22,10 @@ export interface ThinkingIndicatorProps {
 }
 
 /**
- * A muted "typing" bubble: an aurora-colored thinking orb plus a phrase that
- * rotates every ~1.8s, so a long tool run reads as active progress instead of
- * a frozen "…".
+ * A muted "typing" bubble: a monochrome thinking orb plus an aurora-gradient
+ * phrase that rotates every ~1.8s, so a long tool run reads as active progress
+ * instead of a frozen "…". The aurora treatment lives on the TEXT only — the
+ * orb keeps the stock theme ink.
  */
 export function ThinkingIndicator({ className, intervalMs = 1800, phrases }: ThinkingIndicatorProps) {
   const words = phrases && phrases.length ? phrases : DEFAULT_PHRASES;
@@ -49,9 +50,8 @@ export function ThinkingIndicator({ className, intervalMs = 1800, phrases }: Thi
       data-slot="thinking-indicator"
       role="status"
     >
-      {/* thinking-orbs "solving" orb, recolored with the same RGB stops as
-          AuroraText so it reads as one piece with the phrase. */}
-      <AuroraOrb speed={0.7} state="solving" />
+      {/* Stock monochrome "solving" orb — auto light/dark ink. */}
+      <ThinkingOrb className="shrink-0" size={20} speed={0.7} state="solving" />
       <span
         className="fade-in-0 animate-in text-xs font-medium duration-300"
         // Re-key so the fade replays on each word change.

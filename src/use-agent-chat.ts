@@ -121,11 +121,21 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
       if (response.conversation_id) setConversationId(response.conversation_id);
       if (response.messages?.length) {
         setMessages((current) => {
-          // Drop optimistic placeholders; the server now returns the real
-          // persisted user message (with its real id) alongside the reply.
+          // The server now returns the real persisted user message (with its
+          // real id) alongside the reply. Swap it for the optimistic
+          // placeholder, carrying the placeholder's id as `client_key` so the
+          // bubble keeps its React key and doesn't remount (blink).
           const settled = current.filter((message) => !message.id.startsWith(OPTIMISTIC_ID_PREFIX));
+          const optimistic = current.filter((message) => message.id.startsWith(OPTIMISTIC_ID_PREFIX));
           const seen = new Set(settled.map((message) => message.id));
           const fresh = response.messages?.filter((message) => !seen.has(message.id)) ?? [];
+          const placeholder = optimistic[optimistic.length - 1];
+          if (placeholder) {
+            const echoIndex = fresh.findIndex((message) => message.role === "user");
+            if (echoIndex !== -1) {
+              fresh[echoIndex] = { ...fresh[echoIndex], client_key: placeholder.client_key ?? placeholder.id };
+            }
+          }
           return [...settled, ...fresh];
         });
       }
@@ -147,9 +157,18 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
           break;
         case "user_message":
           setMessages((current) => {
-            const settled = current.filter((message) => !message.id.startsWith(OPTIMISTIC_ID_PREFIX));
-            const seen = new Set(settled.map((message) => message.id));
-            return seen.has(event.message.id) ? settled : [...settled, event.message];
+            if (current.some((message) => message.id === event.message.id)) {
+              return current.filter((message) => !message.id.startsWith(OPTIMISTIC_ID_PREFIX));
+            }
+            // Swap the optimistic placeholder in place (not remove + append):
+            // carrying its id as `client_key` keeps the bubble's React key
+            // stable, so the DOM node survives and the entry animation
+            // doesn't replay — no blink on send.
+            const index = current.findIndex((message) => message.id.startsWith(OPTIMISTIC_ID_PREFIX));
+            if (index === -1) return [...current, event.message];
+            const next = [...current];
+            next[index] = { ...event.message, client_key: next[index].client_key ?? next[index].id };
+            return next;
           });
           break;
         case "text_delta": {
@@ -177,11 +196,21 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
           const streamingId = ctx.streamingId;
           ctx.streamingId = null;
           setMessages((current) => {
-            const withoutTransient = streamingId
-              ? current.filter((message) => message.id !== streamingId)
-              : current;
-            const seen = new Set(withoutTransient.map((message) => message.id));
-            return seen.has(event.message.id) ? withoutTransient : [...withoutTransient, event.message];
+            if (current.some((message) => message.id === event.message.id)) {
+              return streamingId ? current.filter((message) => message.id !== streamingId) : current;
+            }
+            // Finalize the streamed bubble in place, keeping its id as the
+            // render key — replacing it with a freshly-keyed message would
+            // remount the whole reply and replay the fade-in (a visible blink).
+            if (streamingId) {
+              const index = current.findIndex((message) => message.id === streamingId);
+              if (index !== -1) {
+                const next = [...current];
+                next[index] = { ...event.message, client_key: streamingId };
+                return next;
+              }
+            }
+            return [...current, event.message];
           });
           break;
         }

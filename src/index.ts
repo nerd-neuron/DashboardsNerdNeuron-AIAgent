@@ -8,6 +8,7 @@ export { AgentImageLightbox, type AgentImageLightboxProps } from "./components/a
 export { AgentPanel, type AgentPanelProps } from "./components/agent-panel";
 export { AgentVoiceRecorder, type AgentVoiceRecorderProps } from "./components/agent-voice-recorder";
 export { AgentWidget, type AgentWidgetProps } from "./components/agent-widget";
+export { AuroraOrb, type AuroraOrbProps } from "./components/aurora-orb";
 export { ChatScroller, type ChatScrollerProps } from "./components/chat-scroller";
 export { CopyButton, type CopyButtonProps } from "./components/copy-button";
 export { DocumentCard } from "./components/document-card";

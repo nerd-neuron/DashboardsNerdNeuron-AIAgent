@@ -46,7 +46,9 @@ export function groupMessages(messages: AgentMessage[]): RenderItem[] {
   for (const message of messages) {
     if (message.role === "user") {
       flush();
-      items.push({ key: message.id, kind: "user", message });
+      // `client_key` (when present) survives the optimistic→server id swap,
+      // so the bubble's key — and DOM node — stays stable across it.
+      items.push({ key: message.client_key ?? message.id, kind: "user", message });
       continue;
     }
 
@@ -54,7 +56,7 @@ export function groupMessages(messages: AgentMessage[]): RenderItem[] {
       const hasText = Boolean(message.content && message.content.trim());
       if (hasText) {
         flush();
-        items.push({ key: message.id, kind: "assistant-text", message });
+        items.push({ key: message.client_key ?? message.id, kind: "assistant-text", message });
       }
       for (const toolCall of message.tool_calls ?? []) {
         const callId = toolCall.id ?? `${message.id}-${toolCall.name}`;

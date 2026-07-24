@@ -3,6 +3,8 @@
 import { AuroraText, cn } from "@cntyclub/ui-react";
 import * as React from "react";
 
+import { AuroraOrb } from "./aurora-orb";
+
 /** Words cycled beside the typing dots so the wait feels alive (Claude-style). */
 const DEFAULT_PHRASES = [
   "Thinking",
@@ -22,8 +24,9 @@ export interface ThinkingIndicatorProps {
 }
 
 /**
- * A muted "typing" bubble: a spinning gradient ring plus a phrase that rotates
- * every ~1.8s, so a long tool run reads as active progress instead of a frozen "…".
+ * A muted "typing" bubble: an aurora-colored thinking orb plus a phrase that
+ * rotates every ~1.8s, so a long tool run reads as active progress instead of
+ * a frozen "…".
  */
 export function ThinkingIndicator({ className, intervalMs = 1800, phrases }: ThinkingIndicatorProps) {
   const words = phrases && phrases.length ? phrases : DEFAULT_PHRASES;
@@ -48,18 +51,9 @@ export function ThinkingIndicator({ className, intervalMs = 1800, phrases }: Thi
       data-slot="thinking-indicator"
       role="status"
     >
-      {/* Thin rotating gradient ring — same RGB stops as AuroraText so it reads
-          as one piece with the phrase. A conic gradient painted on a disc, then
-          masked to a 2px ring; `animate-spin` sweeps it. Purely CSS, GPU-cheap. */}
-      <span
-        aria-hidden="true"
-        className="size-4 shrink-0 animate-spin rounded-full [animation-duration:900ms]"
-        style={{
-          background: "conic-gradient(from 0deg, #FF0080, #7928CA, #0070F3, #38bdf8, #FF0080)",
-          WebkitMask: "radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 2px))",
-          mask: "radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 2px))",
-        }}
-      />
+      {/* thinking-orbs "solving" orb, recolored with the same RGB stops as
+          AuroraText so it reads as one piece with the phrase. */}
+      <AuroraOrb className="shrink-0" size={20} speed={0.7} state="solving" />
       <span
         className="fade-in-0 animate-in text-xs font-medium duration-300"
         // Re-key so the fade replays on each word change.

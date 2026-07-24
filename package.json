@@ -1,6 +1,6 @@
 {
   "name": "@cntyclub/agent-react",
-  "version": "0.14.4",
+  "version": "0.15.0",
   "description": "Embeddable AI agent chat widget for Country Club dashboards — floating button, popup panel, fullscreen Agent Mode, MCP tool approvals, and paginated result tables. Built exclusively on @cntyclub/ui-react.",
   "type": "module",
   "sideEffects": false,
@@ -39,7 +39,8 @@
   },
   "dependencies": {
     "lucide-react": "^0.561.0",
-    "motion": "^12.42.2"
+    "motion": "^12.42.2",
+    "thinking-orbs": "0.1.1"
   },
   "peerDependencies": {
     "@cntyclub/ui-react": ">=0.3.0",

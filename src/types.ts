@@ -83,6 +83,14 @@ export interface AgentMessage
   tool_status?: string;
   /** User messages only: files uploaded with this message. */
   attachments?: AttachmentInfo[];
+  /**
+   * Client-only (never on the wire): stable render key carried over when an
+   * optimistic/streaming placeholder is swapped for its persisted server
+   * message. Keying the bubble on this keeps its DOM node alive across the id
+   * change, so the swap doesn't remount the bubble and replay its entry
+   * animation (a visible blink).
+   */
+  client_key?: string;
 }
 
 /** Fired after a write tool the agent ran completes successfully. */

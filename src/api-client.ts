@@ -1,10 +1,40 @@
 import type {
   AgentConfig,
+  AgentMessage,
   AgentPublicConfig,
   AgentStreamEvent,
   ChatResponse,
+  CollabConversationSummary,
+  ContextItem,
+  ContextMeterData,
+  ConversationFile,
+  ConversationMyState,
+  ConversationParticipant,
   ConversationSummary,
+  PendingApproval,
+  SearchResult,
+  SendOptions,
 } from "./types";
+
+/** Extra fields the collaboration-aware chat request accepts. */
+function collabBody(options?: SendOptions): Record<string, unknown> {
+  if (!options) return {};
+  const body: Record<string, unknown> = {};
+  if (options.idempotencyKey) body.idempotency_key = options.idempotencyKey;
+  if (options.replyToId) body.reply_to_id = options.replyToId;
+  if (options.threadRootId) body.thread_root_id = options.threadRootId;
+  if (options.mentionUserIds?.length) body.mention_user_ids = options.mentionUserIds;
+  return body;
+}
+
+/** Mirror the collab fields onto a multipart form (file uploads). */
+function appendCollab(form: FormData, options?: SendOptions): void {
+  if (!options) return;
+  if (options.idempotencyKey) form.append("idempotency_key", options.idempotencyKey);
+  if (options.replyToId) form.append("reply_to_id", options.replyToId);
+  if (options.threadRootId) form.append("thread_root_id", options.threadRootId);
+  for (const id of options.mentionUserIds ?? []) form.append("mention_user_ids", id);
+}
 
 export class AgentApiError extends Error {
   status: number;
@@ -103,6 +133,7 @@ export class AgentApiClient {
     message: string,
     conversationId?: string | null,
     files?: File[],
+    options?: SendOptions,
   ): Promise<ChatResponse> {
     if (files && files.length > 0) {
       const form = new FormData();
@@ -110,6 +141,7 @@ export class AgentApiClient {
       form.append("message", message);
       if (conversationId) form.append("conversation_id", conversationId);
       for (const file of files) form.append("files", file, file.name);
+      appendCollab(form, options);
       return this.request<ChatResponse>("/agent-mode/chat/", { body: form, method: "POST" });
     }
     return this.request<ChatResponse>("/agent-mode/chat/", {
@@ -117,6 +149,7 @@ export class AgentApiClient {
         client_id: this.config.clientId,
         conversation_id: conversationId ?? null,
         message,
+        ...collabBody(options),
       },
       method: "POST",
     });
@@ -138,6 +171,7 @@ export class AgentApiClient {
     files: File[] | undefined,
     onEvent: (event: AgentStreamEvent) => void,
     signal?: AbortSignal,
+    options?: SendOptions,
   ): Promise<void> {
     let body: BodyInit;
     const headers = await this.streamHeaders();
@@ -147,6 +181,7 @@ export class AgentApiClient {
       form.append("message", message);
       if (conversationId) form.append("conversation_id", conversationId);
       for (const file of files) form.append("files", file, file.name);
+      appendCollab(form, options);
       body = form; // browser sets multipart Content-Type
     } else {
       headers["Content-Type"] = "application/json";
@@ -154,6 +189,7 @@ export class AgentApiClient {
         client_id: this.config.clientId,
         conversation_id: conversationId ?? null,
         message,
+        ...collabBody(options),
       });
     }
     await this.consumeStream("/agent-mode/chat/stream/", { body, headers, signal }, onEvent);
@@ -252,21 +288,155 @@ export class AgentApiClient {
     if (buffer.trim()) flushFrame(buffer);
   }
 
-  listConversations(): Promise<{ conversations: ConversationSummary[] }> {
+  listConversations(): Promise<{
+    conversations: CollabConversationSummary[];
+    has_more?: boolean;
+  }> {
     return this.request("/agent-mode/conversations/");
   }
 
-  getConversation(conversationId: string): Promise<{
-    conversation: ConversationSummary;
-    messages: ChatResponse["messages"];
-    pending_approvals: ChatResponse["pending_approvals"];
+  getConversation(
+    conversationId: string,
+    options?: { beforeSeq?: number; limit?: number },
+  ): Promise<{
+    conversation: CollabConversationSummary & {
+      last_seq: number;
+      can_toggle_visibility: boolean;
+      can_go_private: boolean;
+    };
+    messages: AgentMessage[];
+    has_more?: boolean;
+    oldest_seq?: number | null;
+    context_meter?: ContextMeterData;
+    context_items?: ContextItem[];
+    participants?: ConversationParticipant[];
+    my_state?: ConversationMyState;
+    pending_approvals: PendingApproval[];
   }> {
-    return this.request(`/agent-mode/conversations/${conversationId}/`);
+    const qs = new URLSearchParams();
+    if (options?.beforeSeq != null) qs.set("before_seq", String(options.beforeSeq));
+    if (options?.limit != null) qs.set("limit", String(options.limit));
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return this.request(`/agent-mode/conversations/${conversationId}/${suffix}`);
   }
 
-  deleteConversation(conversationId: string): Promise<void> {
+  /** Soft-delete (creator/admin) or leave (member). Never a hard delete. */
+  deleteConversation(conversationId: string): Promise<{ status: string; action?: string }> {
     return this.request(`/agent-mode/conversations/${conversationId}/`, {
       method: "DELETE",
+    });
+  }
+
+  // ------------------------------------------------------------- collaboration
+
+  setVisibility(
+    conversationId: string,
+    visibility: "private" | "public",
+    scope?: { scopeType?: "event" | "team"; scopeEventId?: string },
+  ): Promise<Record<string, unknown>> {
+    return this.request(`/agent-mode/conversations/${conversationId}/visibility/`, {
+      method: "POST",
+      body: {
+        client_id: this.config.clientId,
+        visibility,
+        scope_type: scope?.scopeType ?? "none",
+        scope_event_id: scope?.scopeEventId,
+      },
+    });
+  }
+
+  listParticipants(conversationId: string): Promise<{ participants: ConversationParticipant[] }> {
+    return this.request(`/agent-mode/conversations/${conversationId}/participants/`);
+  }
+
+  markRead(conversationId: string, seq: number): Promise<Record<string, unknown>> {
+    return this.request(`/agent-mode/conversations/${conversationId}/read/`, {
+      method: "POST",
+      body: { client_id: this.config.clientId, seq },
+    });
+  }
+
+  saveDraft(conversationId: string, text: string): Promise<Record<string, unknown>> {
+    return this.request(`/agent-mode/conversations/${conversationId}/draft/`, {
+      method: "POST",
+      body: { client_id: this.config.clientId, text },
+    });
+  }
+
+  setFlags(
+    conversationId: string,
+    flags: { muted?: boolean; pinned?: boolean; archived?: boolean },
+  ): Promise<Record<string, unknown>> {
+    return this.request(`/agent-mode/conversations/${conversationId}/flags/`, {
+      method: "POST",
+      body: { client_id: this.config.clientId, ...flags },
+    });
+  }
+
+  listFiles(conversationId: string): Promise<{ files: ConversationFile[] }> {
+    return this.request(`/agent-mode/conversations/${conversationId}/files/`);
+  }
+
+  summarize(conversationId: string): Promise<Record<string, unknown>> {
+    return this.request(`/agent-mode/conversations/${conversationId}/summarize/`, {
+      method: "POST",
+      body: { client_id: this.config.clientId },
+    });
+  }
+
+  listContext(conversationId: string): Promise<{
+    context_items: ContextItem[];
+    context_meter: ContextMeterData;
+  }> {
+    return this.request(`/agent-mode/conversations/${conversationId}/context/`);
+  }
+
+  pinContext(
+    conversationId: string,
+    item: { kind: ContextItem["kind"]; label: string; refType?: string; refId?: string },
+  ): Promise<Record<string, unknown>> {
+    return this.request(`/agent-mode/conversations/${conversationId}/context/`, {
+      method: "POST",
+      body: {
+        client_id: this.config.clientId,
+        kind: item.kind,
+        label: item.label,
+        ref_type: item.refType,
+        ref_id: item.refId,
+      },
+    });
+  }
+
+  editMessage(
+    conversationId: string,
+    messageId: string,
+    message: string,
+  ): Promise<{ message_data?: AgentMessage }> {
+    return this.request(`/agent-mode/conversations/${conversationId}/messages/${messageId}/`, {
+      method: "PATCH",
+      body: { client_id: this.config.clientId, message },
+    });
+  }
+
+  deleteMessage(conversationId: string, messageId: string): Promise<Record<string, unknown>> {
+    return this.request(`/agent-mode/conversations/${conversationId}/messages/${messageId}/`, {
+      method: "DELETE",
+    });
+  }
+
+  search(query: string, limit = 20): Promise<{ results: SearchResult[]; query: string }> {
+    const qs = new URLSearchParams({ query, limit: String(limit) });
+    return this.request(`/agent-mode/search/?${qs.toString()}`);
+  }
+
+  getToolTrust(): Promise<{ trusted_tools: string[] }> {
+    return this.request("/agent-mode/tool-trust/");
+  }
+
+  setToolTrust(toolName: string, trusted: boolean): Promise<Record<string, unknown>> {
+    return this.request("/agent-mode/tool-trust/", {
+      method: "POST",
+      body: { client_id: this.config.clientId, tool_name: toolName, trusted },
     });
   }
 }

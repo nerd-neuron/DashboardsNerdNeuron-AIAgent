@@ -15,6 +15,7 @@ import {
   ChatSuggestion,
   ChatSuggestions,
   cn,
+  ContextMeter,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -42,6 +43,14 @@ import { MessageItem } from "./message-item";
 import { ThinkingIndicator } from "./thinking-indicator";
 import { ToolActivityGroup } from "./tool-activity-group";
 import { ToolApprovalCard } from "./tool-approval-card";
+
+/** Human tooltip for the context meter, by fill state. */
+function contextMeterLabel(meter: NonNullable<AgentChatState["contextMeter"]>): string {
+  const pct = Math.round(meter.pct * 100);
+  if (meter.state === "full") return `Context full (${pct}%) — start a new chat to continue`;
+  if (meter.state === "summarizing") return `Context ${pct}% — summarizing older messages`;
+  return `Context ${pct}% used`;
+}
 
 export interface AgentPanelProps {
   config: AgentConfig;
@@ -207,6 +216,30 @@ export function AgentPanel({
         </div>
 
         <ChatHeaderActions>
+        {chat.contextMeter && chat.contextMeter.pct > 0 ? (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  aria-label={contextMeterLabel(chat.contextMeter)}
+                  className="mr-0.5 inline-flex cursor-default items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  type="button"
+                >
+                  <ContextMeter
+                    lockAt={chat.contextMeter.lock_at}
+                    pct={chat.contextMeter.pct}
+                    size={18}
+                    state={chat.contextMeter.state}
+                    summarizeAt={chat.contextMeter.summarize_at}
+                    warnAt={chat.contextMeter.warn_at}
+                  />
+                </button>
+              }
+            />
+            <TooltipContent>{contextMeterLabel(chat.contextMeter)}</TooltipContent>
+          </Tooltip>
+        ) : null}
+
         <Tooltip>
           <TooltipTrigger
             render={

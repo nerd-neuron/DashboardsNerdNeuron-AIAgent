@@ -3,11 +3,16 @@
 import * as React from "react";
 
 import { AgentApiClient, AgentApiError } from "./api-client";
+import { AgentRealtimeClient } from "./realtime-client";
 import type {
   AgentConfig,
   AgentMessage,
   AgentPublicConfig,
+  AgentRealtimeEvent,
   AgentStreamEvent,
+  ContextMeterData,
+  ConversationMyState,
+  ConversationParticipant,
   ConversationSummary,
   PendingApproval,
 } from "./types";
@@ -19,6 +24,67 @@ const STREAMING_ID_PREFIX = "streaming-";
 
 let optimisticCounter = 0;
 let streamingCounter = 0;
+
+/** A per-message idempotency key so a resend/retry never double-posts (design §5). */
+function newIdempotencyKey(): string {
+  try {
+    if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
+  } catch {
+    /* fall through */
+  }
+  return `idem-${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
+}
+
+/**
+ * Merge realtime-delivered messages into the current list: dedupe by server id,
+ * swap a trailing optimistic placeholder when its echo arrives (keeping the
+ * bubble's key so it doesn't blink), and keep everything in server `seq` order
+ * (placeholders/streaming bubbles without a seq stay newest).
+ */
+function mergeMessages(current: AgentMessage[], incoming: AgentMessage[]): AgentMessage[] {
+  if (!incoming?.length) return current;
+  const settledIds = new Set(
+    current.filter((m) => !m.id.startsWith(OPTIMISTIC_ID_PREFIX)).map((m) => m.id),
+  );
+  const additions = incoming.filter((m) => m.id && !settledIds.has(m.id));
+  if (!additions.length) return current;
+
+  let base = current;
+  const optimistic = current.filter((m) => m.id.startsWith(OPTIMISTIC_ID_PREFIX));
+  const placeholder = optimistic[optimistic.length - 1];
+  if (placeholder) {
+    const echoIndex = additions.findIndex(
+      (m) => m.role === "user" && (m.content ?? "") === (placeholder.content ?? ""),
+    );
+    if (echoIndex !== -1) {
+      base = current.filter((m) => m.id !== placeholder.id);
+      additions[echoIndex] = {
+        ...additions[echoIndex],
+        client_key: placeholder.client_key ?? placeholder.id,
+      };
+    }
+  }
+
+  const merged = [...base, ...additions];
+  merged.sort((a, b) => {
+    const sa = typeof a.seq === "number" ? a.seq : Number.MAX_SAFE_INTEGER;
+    const sb = typeof b.seq === "number" ? b.seq : Number.MAX_SAFE_INTEGER;
+    return sa - sb;
+  });
+  return merged;
+}
+
+/** Details of the currently-open conversation the widget needs beyond its messages. */
+export interface CurrentConversation {
+  id: string;
+  title: string;
+  visibility: "private" | "public";
+  scope_type: "none" | "event" | "team";
+  last_seq: number;
+  is_creator: boolean;
+  can_toggle_visibility: boolean;
+  can_go_private: boolean;
+}
 
 function buildOptimisticUserMessage(text: string, files?: File[]): AgentMessage {
   optimisticCounter += 1;
@@ -49,6 +115,18 @@ export interface AgentChatState {
   sending: boolean;
   resolvingApprovalId: string | null;
   error: string | null;
+  /** Collaboration state for the open conversation (null until one is loaded). */
+  currentConversation: CurrentConversation | null;
+  /** Context-window fill for the open conversation (drives the meter). */
+  contextMeter: ContextMeterData | null;
+  /** Members of the open public conversation (empty for private). */
+  participants: ConversationParticipant[];
+  /** My per-conversation state (read position, draft, flags). */
+  myState: ConversationMyState | null;
+  /** Users currently typing, by id → display name (public conversations). */
+  typingUsers: Record<string, string>;
+  /** WebSocket connection status for the open conversation. */
+  realtimeStatus: "connecting" | "open" | "closed" | "idle";
 }
 
 export interface AgentChatActions {
@@ -68,6 +146,9 @@ export interface AgentChatActions {
  */
 export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatActions {
   const client = React.useMemo(() => new AgentApiClient(config), [config]);
+  // Latest config without re-subscribing the realtime socket every render.
+  const configRef = React.useRef(config);
+  configRef.current = config;
 
   const [agentInfo, setAgentInfo] = React.useState<AgentPublicConfig | null>(null);
   const [conversationId, setConversationId] = React.useState<string | null>(null);
@@ -82,6 +163,14 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
   const [sending, setSending] = React.useState(false);
   const [resolvingApprovalId, setResolvingApprovalId] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
+  const [currentConversation, setCurrentConversation] = React.useState<CurrentConversation | null>(null);
+  const [contextMeter, setContextMeter] = React.useState<ContextMeterData | null>(null);
+  const [participants, setParticipants] = React.useState<ConversationParticipant[]>([]);
+  const [myState, setMyState] = React.useState<ConversationMyState | null>(null);
+  const [typingUsers, setTypingUsers] = React.useState<Record<string, string>>({});
+  const [realtimeStatus, setRealtimeStatus] = React.useState<
+    "connecting" | "open" | "closed" | "idle"
+  >("idle");
 
   React.useEffect(() => {
     let cancelled = false;
@@ -241,6 +330,71 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
     [],
   );
 
+  // Apply one realtime (WebSocket) event to state. Best-effort: it only augments
+  // what the HTTP/SSE path already maintains, and only runs for public conversations.
+  const applyRealtime = React.useCallback((event: AgentRealtimeEvent) => {
+    switch (event.type) {
+      case "sync":
+        setMessages((current) => mergeMessages(current, event.messages ?? []));
+        break;
+      case "message":
+        setMessages((current) => mergeMessages(current, [event.message]));
+        break;
+      case "message_edited":
+        setMessages((current) =>
+          current.map((message) =>
+            message.id === event.message.id
+              ? { ...event.message, client_key: message.client_key ?? message.id }
+              : message,
+          ),
+        );
+        break;
+      case "message_deleted":
+        setMessages((current) =>
+          current.map((message) =>
+            message.id === event.message_id ? { ...message, deleted: true, content: "" } : message,
+          ),
+        );
+        break;
+      case "typing":
+        setTypingUsers((current) => {
+          const next = { ...current };
+          if (event.is_typing) next[event.user_id] = event.name;
+          else delete next[event.user_id];
+          return next;
+        });
+        break;
+      case "visibility_changed":
+        setCurrentConversation((current) =>
+          current ? { ...current, visibility: event.visibility } : current,
+        );
+        break;
+    }
+  }, []);
+
+  // Live updates for a PUBLIC conversation: connect the WebSocket, reconcile
+  // incoming messages/edits/deletes, and surface typing. Private conversations
+  // are single-user — no socket, byte-identical to the pre-collaboration behavior.
+  const realtimeEnabled = config.realtime?.enabled !== false;
+  const isPublic = currentConversation?.visibility === "public";
+  const baselineSeq = currentConversation?.last_seq ?? 0;
+  React.useEffect(() => {
+    if (!realtimeEnabled || !conversationId || !isPublic) {
+      setRealtimeStatus("idle");
+      return;
+    }
+    const rt = new AgentRealtimeClient(
+      configRef.current,
+      conversationId,
+      { onEvent: applyRealtime, onStatus: setRealtimeStatus },
+      baselineSeq,
+    );
+    void rt.connect();
+    return () => {
+      rt.close();
+    };
+  }, [applyRealtime, baselineSeq, conversationId, isPublic, realtimeEnabled]);
+
   const streamingEnabled = config.streaming !== false && typeof ReadableStream !== "undefined";
 
   const send = React.useCallback(
@@ -252,22 +406,32 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
       // Show the user's message immediately (then the typing indicator), rather
       // than waiting for the whole tool loop to finish before it appears.
       setMessages((current) => [...current, buildOptimisticUserMessage(text, files)]);
+      // One key for this send: if the stream drops and we fall back to the plain
+      // POST (or the user retries), the server dedupes instead of double-posting.
+      const idempotencyKey = newIdempotencyKey();
       try {
         if (streamingEnabled) {
           const ctx = { streamingId: null as string | null };
           let started = false;
           try {
-            await client.streamMessage(text, conversationId, files, (event) => {
-              started = true;
-              handleStreamEvent(event, ctx);
-            });
+            await client.streamMessage(
+              text,
+              conversationId,
+              files,
+              (event) => {
+                started = true;
+                handleStreamEvent(event, ctx);
+              },
+              undefined,
+              { idempotencyKey },
+            );
             return;
           } catch (err) {
             // Mid-stream failure: surface it. Failure to start: fall back below.
             if (started) throw err;
           }
         }
-        const response = await client.sendMessage(text, conversationId, files);
+        const response = await client.sendMessage(text, conversationId, files, { idempotencyKey });
         applyResponse(response);
       } catch (err) {
         handleFailure(err);
@@ -321,6 +485,11 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
     setMessages([]);
     setPendingApprovals([]);
     setError(null);
+    setCurrentConversation(null);
+    setContextMeter(null);
+    setParticipants([]);
+    setMyState(null);
+    setTypingUsers({});
     setConversationEpoch((e) => e + 1);
   }, []);
 
@@ -343,6 +512,25 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
         setConversationId(id);
         setMessages(payload.messages ?? []);
         setPendingApprovals(payload.pending_approvals ?? []);
+        const convo = payload.conversation;
+        setCurrentConversation(
+          convo
+            ? {
+                id: convo.id,
+                title: convo.title,
+                visibility: convo.visibility,
+                scope_type: convo.scope_type,
+                last_seq: convo.last_seq,
+                is_creator: convo.is_creator,
+                can_toggle_visibility: convo.can_toggle_visibility,
+                can_go_private: convo.can_go_private,
+              }
+            : null,
+        );
+        setContextMeter(payload.context_meter ?? null);
+        setParticipants(payload.participants ?? []);
+        setMyState(payload.my_state ?? null);
+        setTypingUsers({});
         setConversationEpoch((e) => e + 1);
       } catch (err) {
         handleFailure(err);
@@ -369,20 +557,26 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
   return {
     agentInfo,
     clearError,
+    contextMeter,
     conversationId,
     conversationEpoch,
     conversations,
+    currentConversation,
     deleteConversation,
     error,
     messages,
+    myState,
     newChat,
     openConversation,
+    participants,
     pendingApprovals,
+    realtimeStatus,
     refreshConversations,
     resolveApproval,
     resolvingApprovalId,
     send,
     sending,
     transcribe,
+    typingUsers,
   };
 }

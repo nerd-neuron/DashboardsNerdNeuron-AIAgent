@@ -3,6 +3,7 @@
 // app's design tokens (light/dark follows the dashboard automatically).
 
 export { AgentApiClient, AgentApiError } from "./api-client";
+export { AgentRealtimeClient, type RealtimeStatus } from "./realtime-client";
 export { AgentComposer, type AgentComposerProps } from "./components/agent-composer";
 export { AgentImageLightbox, type AgentImageLightboxProps } from "./components/agent-image-lightbox";
 export { AgentPanel, type AgentPanelProps } from "./components/agent-panel";
@@ -41,21 +42,35 @@ export { useAlwaysApprove, type AlwaysApproveStore } from "./use-always-approve"
 export { useSmoothText } from "./use-smooth-text";
 export type {
   AgentConfig,
+  AgentContextConfig,
   AgentMessage,
   AgentModeSchemas,
   AgentPageMapping,
   AgentPublicConfig,
+  AgentRealtimeEvent,
   AgentStreamEvent,
   ApprovalRequest,
   AttachmentInfo,
   ChatRequest,
   ChatResponse,
+  CollabConversationSummary,
+  ContextItem,
+  ContextMeterData,
+  ConversationFile,
+  ConversationMyState,
+  ConversationParticipant,
+  ConversationScopeType,
   ConversationSummary,
+  ConversationVisibility,
   DescribeToolCall,
   DocumentBlock,
   DocumentFormat,
   MessageBlock,
+  MessageSender,
+  ParticipantRole,
   PendingApproval,
+  SearchResult,
+  SendOptions,
   TableBlock,
   TaskItem,
   TasksBlock,
@@ -75,4 +90,5 @@ export {
   useAgentChat,
   type AgentChatActions,
   type AgentChatState,
+  type CurrentConversation,
 } from "./use-agent-chat";

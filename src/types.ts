@@ -83,6 +83,20 @@ export interface AgentMessage
   tool_status?: string;
   /** User messages only: files uploaded with this message. */
   attachments?: AttachmentInfo[];
+  /** Server-authoritative order within the conversation (collab). Clients sort by this. */
+  seq?: number | null;
+  /** Human author (collab); absent on assistant/tool messages. */
+  sender?: MessageSender;
+  /** The requester whose identity/permissions drove this turn (collab). */
+  acting_user_id?: string;
+  /** Thread this message belongs to; absent = main thread (collab). */
+  thread_root_id?: string;
+  /** The specific message this one replies to (collab). */
+  reply_to_id?: string;
+  /** True once the author edited this message (collab). */
+  edited?: boolean;
+  /** True when tombstoned — render as "message deleted" (collab). */
+  deleted?: boolean;
   /**
    * Client-only (never on the wire): stable render key carried over when an
    * optimistic/streaming placeholder is swapped for its persisted server
@@ -92,6 +106,140 @@ export interface AgentMessage
    */
   client_key?: string;
 }
+
+// ---------------------------------------------------------------- Collaboration
+// Public/private multi-user conversations. These wire types are hand-written
+// because the collaboration endpoints are DRF APIViews (not in the generated
+// OpenAPI schema); they mirror the backend AgentCollab/Context/Access services.
+
+export type ConversationVisibility = "private" | "public";
+export type ConversationScopeType = "none" | "event" | "team";
+export type ParticipantRole = "owner" | "admin" | "member";
+
+/** The human author of a user message. */
+export interface MessageSender {
+  id: string;
+  name: string;
+  avatar_url?: string | null;
+}
+
+/** Backend `config.context` block — thresholds for the context meter. */
+export interface AgentContextConfig {
+  budget_tokens: number;
+  warn_at: number;
+  summarize_at: number;
+  lock_at: number;
+}
+
+/** Per-conversation context fill, from the conversation detail. */
+export interface ContextMeterData {
+  used_tokens: number;
+  budget_tokens: number;
+  pct: number;
+  state: "ok" | "warn" | "summarizing" | "full";
+  warn_at: number;
+  summarize_at: number;
+  lock_at: number;
+}
+
+/** A member of a public conversation. */
+export interface ConversationParticipant {
+  user_id: string;
+  name: string;
+  avatar_url?: string | null;
+  role: ParticipantRole;
+  state: "active" | "left";
+  is_creator: boolean;
+  joined_seq: number;
+}
+
+/** The calling user's per-conversation state, from the conversation detail. */
+export interface ConversationMyState {
+  role: ParticipantRole;
+  last_read_seq: number;
+  scroll_seq?: number | null;
+  draft_text: string;
+  muted: boolean;
+  pinned: boolean;
+  archived: boolean;
+}
+
+/** Richer conversation summary from the collaboration-aware list endpoint. */
+export interface CollabConversationSummary {
+  id: string;
+  title: string;
+  visibility: ConversationVisibility;
+  scope_type: ConversationScopeType;
+  scope_event_id?: string | null;
+  scope_sponser_id?: string | null;
+  created_at: string;
+  updated_at: string;
+  last_seq: number;
+  last_read_seq: number;
+  has_unread: boolean;
+  is_creator: boolean;
+  role: string;
+  muted: boolean;
+  pinned: boolean;
+  archived: boolean;
+  draft_text: string;
+}
+
+/** A file uploaded to or generated in a conversation (files tab). */
+export interface ConversationFile {
+  id: string;
+  kind: "upload" | "generated";
+  filename: string;
+  format: string;
+  size_bytes?: number | null;
+  url?: string | null;
+  uploaded_by?: string | null;
+  message_id?: string | null;
+  created_at: string;
+}
+
+/** A summarization-exempt pinned fact. */
+export interface ContextItem {
+  id: string;
+  kind: "file" | "record" | "decision" | "note";
+  label: string;
+  ref_type: string;
+  ref_id: string;
+  created_at: string;
+}
+
+/** One search hit over the user's visible conversations. */
+export interface SearchResult {
+  conversation_id: string;
+  title: string;
+  visibility: ConversationVisibility;
+  updated_at: string;
+}
+
+/** Optional collaboration inputs on a send (backward compatible). */
+export interface SendOptions {
+  /** Client-generated per-message key; a resend with the same key never double-posts. */
+  idempotencyKey?: string;
+  /** The message being replied to (opens/continues its thread). */
+  replyToId?: string | null;
+  /** Post directly into an existing thread by its root message id. */
+  threadRootId?: string | null;
+  /** User ids to @-mention. */
+  mentionUserIds?: string[];
+}
+
+/** Events pushed over the conversation WebSocket (design §6). */
+export type AgentRealtimeEvent =
+  | { type: "message"; message: AgentMessage }
+  | { type: "message_edited"; message: AgentMessage }
+  | { type: "message_deleted"; message_id: string }
+  | { type: "text_delta"; message_id: string; delta: string }
+  | { type: "typing"; user_id: string; name: string; is_typing: boolean }
+  | { type: "visibility_changed"; visibility: ConversationVisibility; actor_id?: string | null }
+  | { type: "approval_state"; call_id: string; state: string; user_id?: string | null }
+  | { type: "summary_created"; up_to_seq: number; version: number }
+  | { type: "sync"; messages: AgentMessage[]; last_seq: number }
+  | { type: "pong" };
 
 /** Fired after a write tool the agent ran completes successfully. */
 export interface WriteSuccessEvent {
@@ -277,5 +425,30 @@ export interface AgentConfig {
      * conversation into the chat on mount regardless, so opening shows history.
      */
     openLastConversation?: boolean;
+  };
+  /**
+   * Collaborative (public/private) conversations. The backend `config.context`
+   * and per-conversation visibility remain authoritative; these are display hints.
+   */
+  collaboration?: {
+    /** Show the visibility toggle + collaboration UI. Default: follow the backend. */
+    enabled?: boolean;
+    /** This dashboard's public scope: host → "event", sponsor → "team". */
+    scope?: "event" | "team";
+    /** The @-handle that addresses the agent in a public chat. Default "agent". */
+    agentHandle?: string;
+  };
+  /**
+   * Realtime updates over WebSocket for public conversations. Default: enabled.
+   * The socket auto-reconnects and replays missed messages by `seq`.
+   */
+  realtime?: {
+    /** Set false to disable the WebSocket entirely (polling/refresh only). */
+    enabled?: boolean;
+    /**
+     * Override the WebSocket base URL. Defaults to `apiBaseUrl` with its scheme
+     * swapped to `ws`/`wss`.
+     */
+    baseUrl?: string;
   };
 }

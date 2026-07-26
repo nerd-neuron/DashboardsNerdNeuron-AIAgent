@@ -43,6 +43,7 @@ export {
   type ResolvedToolPresentation,
 } from "./tool-presentation";
 export { useAlwaysApprove, type AlwaysApproveStore } from "./use-always-approve";
+export { useComposerDraft, type ComposerDraft } from "./use-composer-draft";
 export { useSmoothText } from "./use-smooth-text";
 export type {
   AgentConfig,

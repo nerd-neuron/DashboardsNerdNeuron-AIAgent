@@ -37,6 +37,7 @@ import * as React from "react";
 import { acceptAttribute, attachmentsEnabled, validateFile, type MediaCapabilities } from "../file-support";
 import { groupMessages } from "../message-group";
 import type { AgentChatActions, AgentChatState } from "../use-agent-chat";
+import { useComposerDraft } from "../use-composer-draft";
 import type { AgentConfig } from "../types";
 import { AgentComposer } from "./agent-composer";
 import { AgentVisibilityControl } from "./agent-visibility-control";
@@ -92,7 +93,14 @@ export function AgentPanel({
   onClose,
   onToggleAgentMode,
 }: AgentPanelProps) {
-  const [draft, setDraft] = React.useState("");
+  // Unsent composer text, persisted in localStorage so it survives closing /
+  // reopening the widget and page reloads (the panel unmounts on close).
+  const { draft, setDraft, clearDraft } = useComposerDraft({
+    clientId: config.clientId,
+    conversationId: chat.conversationId,
+    conversationEpoch: chat.conversationEpoch,
+    backendDraft: chat.myState?.draft_text,
+  });
   const [view, setView] = React.useState<"chat" | "history">("chat");
   const [files, setFiles] = React.useState<File[]>([]);
   const [uploadError, setUploadError] = React.useState<string | null>(null);
@@ -121,14 +129,9 @@ export function AgentPanel({
     return `${names.length} people are typing…`;
   }, [chat.typingUsers]);
 
-  // Restore this user's saved draft once per (re)loaded conversation, and persist
-  // edits back (debounced) so it survives a reload / follows them across devices.
-  const draftEpochRef = React.useRef(-1);
-  React.useEffect(() => {
-    if (draftEpochRef.current === chat.conversationEpoch) return;
-    draftEpochRef.current = chat.conversationEpoch;
-    setDraft(chat.myState?.draft_text ?? "");
-  }, [chat.conversationEpoch, chat.myState?.draft_text]);
+  // Mirror the draft to the backend too (debounced) so it can follow the user
+  // across devices. No-op until the collab backend is live (saveDraft is gated);
+  // local persistence above is what survives reload/reopen in the meantime.
   React.useEffect(() => {
     if (!chat.conversationId) return;
     const handle = setTimeout(() => chat.saveDraft(draft), 600);
@@ -160,12 +163,12 @@ export function AgentPanel({
   const handleSubmit = React.useCallback(
     (text: string) => {
       const staged = files;
-      setDraft("");
+      clearDraft();
       setFiles([]);
       setUploadError(null);
       void chat.send(text, staged);
     },
-    [chat, files],
+    [chat, clearDraft, files],
   );
 
   // ----- drag-and-drop file upload -----

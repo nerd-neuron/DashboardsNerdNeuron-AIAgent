@@ -14,7 +14,7 @@ import type {
   ConversationFile,
   ConversationMyState,
   ConversationParticipant,
-  ConversationSummary,
+  CollabConversationSummary,
   PendingApproval,
   SearchResult,
   SendOptions,
@@ -117,7 +117,7 @@ export interface AgentChatState {
   /** Increments each time the transcript is loaded/replaced wholesale
    * (open a saved conversation, start a new chat). Not bumped by live sends. */
   conversationEpoch: number;
-  conversations: ConversationSummary[];
+  conversations: CollabConversationSummary[];
   messages: AgentMessage[];
   pendingApprovals: PendingApproval[];
   sending: boolean;
@@ -127,6 +127,8 @@ export interface AgentChatState {
   currentConversation: CurrentConversation | null;
   /** Context-window fill for the open conversation (drives the meter). */
   contextMeter: ContextMeterData | null;
+  /** Rolling catch-up summary for a newcomer to a public conversation (design §2). */
+  catchUpSummary: string | null;
   /** Members of the open public conversation (empty for private). */
   participants: ConversationParticipant[];
   /** My per-conversation state (read position, draft, flags). */
@@ -157,7 +159,7 @@ export interface AgentChatActions {
   resolveApproval: (callId: string, approve: boolean) => Promise<void>;
   newChat: () => void;
   openConversation: (conversationId: string) => Promise<void>;
-  refreshConversations: () => Promise<ConversationSummary[]>;
+  refreshConversations: () => Promise<CollabConversationSummary[]>;
   deleteConversation: (conversationId: string) => Promise<void>;
   /** Toggle the open conversation between private and public (creator only). */
   setVisibility: (
@@ -205,7 +207,7 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
   // widget uses it to re-baseline page-follow so restoring a past conversation
   // never navigates; only tool calls that arrive afterwards do.
   const [conversationEpoch, setConversationEpoch] = React.useState(0);
-  const [conversations, setConversations] = React.useState<ConversationSummary[]>([]);
+  const [conversations, setConversations] = React.useState<CollabConversationSummary[]>([]);
   const [messages, setMessages] = React.useState<AgentMessage[]>([]);
   const [pendingApprovals, setPendingApprovals] = React.useState<PendingApproval[]>([]);
   const [sending, setSending] = React.useState(false);
@@ -213,6 +215,7 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
   const [error, setError] = React.useState<string | null>(null);
   const [currentConversation, setCurrentConversation] = React.useState<CurrentConversation | null>(null);
   const [contextMeter, setContextMeter] = React.useState<ContextMeterData | null>(null);
+  const [catchUpSummary, setCatchUpSummary] = React.useState<string | null>(null);
   const [participants, setParticipants] = React.useState<ConversationParticipant[]>([]);
   const [myState, setMyState] = React.useState<ConversationMyState | null>(null);
   const [typingUsers, setTypingUsers] = React.useState<Record<string, string>>({});
@@ -595,6 +598,7 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
     setError(null);
     setCurrentConversation(null);
     setContextMeter(null);
+    setCatchUpSummary(null);
     setParticipants([]);
     setMyState(null);
     setTypingUsers({});
@@ -603,7 +607,7 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
     setConversationEpoch((e) => e + 1);
   }, []);
 
-  const refreshConversations = React.useCallback(async (): Promise<ConversationSummary[]> => {
+  const refreshConversations = React.useCallback(async (): Promise<CollabConversationSummary[]> => {
     try {
       const { conversations: list } = await client.listConversations();
       setConversations(list);
@@ -638,6 +642,7 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
             : null,
         );
         setContextMeter(payload.context_meter ?? null);
+        setCatchUpSummary(payload.catch_up_summary ?? null);
         setParticipants(payload.participants ?? []);
         setMyState(payload.my_state ?? null);
         setTypingUsers({});
@@ -854,6 +859,7 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
 
   return {
     agentInfo,
+    catchUpSummary,
     clearError,
     contextMeter,
     conversationId,

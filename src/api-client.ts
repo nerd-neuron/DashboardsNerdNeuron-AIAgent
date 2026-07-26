@@ -311,6 +311,8 @@ export class AgentApiClient {
     context_items?: ContextItem[];
     participants?: ConversationParticipant[];
     my_state?: ConversationMyState;
+    /** Rolling summary of everything so far — a newcomer's catch-up (design §2). */
+    catch_up_summary?: string | null;
     pending_approvals: PendingApproval[];
   }> {
     const qs = new URLSearchParams();

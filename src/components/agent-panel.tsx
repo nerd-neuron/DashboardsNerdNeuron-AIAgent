@@ -17,6 +17,7 @@ import {
   ChatSuggestions,
   cn,
   ContextMeter,
+  Markdown,
   Skeleton,
   Spinner,
   Tooltip,
@@ -26,16 +27,20 @@ import {
 import {
   BellIcon,
   BellOffIcon,
+  ChevronDownIcon,
   ChevronsRightIcon,
   CornerUpLeftIcon,
   FolderIcon,
   HistoryIcon,
+  LockIcon,
   Maximize2Icon,
   Minimize2Icon,
   SearchIcon,
+  SparklesIcon,
   SquarePenIcon,
   Trash2Icon,
   UploadCloudIcon,
+  UsersIcon,
   XIcon,
 } from "lucide-react";
 import { motion } from "motion/react";
@@ -96,6 +101,37 @@ function ConversationSkeleton() {
       <Skeleton className="h-20 w-4/5 rounded-2xl" />
       <Skeleton className="ml-auto h-12 w-1/2 rounded-2xl" />
       <Skeleton className="h-16 w-3/4 rounded-2xl" />
+    </div>
+  );
+}
+
+/**
+ * Collapsible "catch up on what happened before you joined" card, shown at the
+ * top of a public conversation (design §2). Uses the backend's rolling summary
+ * so someone who joins a long-running chat late doesn't have to read hundreds of
+ * messages. Collapsed by default; click to expand/collapse.
+ */
+function CatchUpCard({ summary }: { summary: string }) {
+  const [open, setOpen] = React.useState(false);
+  return (
+    <div className="mb-2 overflow-hidden rounded-lg border border-border/60 bg-muted/40">
+      <button
+        aria-expanded={open}
+        className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm"
+        onClick={() => setOpen((value) => !value)}
+        type="button"
+      >
+        <SparklesIcon className="size-3.5 shrink-0 text-primary" />
+        <span className="flex-1 font-medium">Catch up on what happened before you joined</span>
+        <ChevronDownIcon
+          className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")}
+        />
+      </button>
+      {open ? (
+        <div className="border-border/60 border-t px-3 py-2 text-muted-foreground text-sm">
+          <Markdown>{summary}</Markdown>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -638,7 +674,20 @@ export function AgentPanel({
                   }}
                   type="button"
                 >
-                  <span className="block truncate text-sm">{conversation.title || "Untitled"}</span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="min-w-0 flex-1 truncate text-sm">{conversation.title || "Untitled"}</span>
+                    {conversation.visibility === "public" ? (
+                      <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary">
+                        <UsersIcon className="size-2.5" />
+                        Public
+                      </span>
+                    ) : (
+                      <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                        <LockIcon className="size-2.5" />
+                        Private
+                      </span>
+                    )}
+                  </span>
                   <span className="block text-muted-foreground text-xs">
                     {new Date(conversation.updated_at).toLocaleString()}
                   </span>
@@ -689,6 +738,7 @@ export function AgentPanel({
               </ChatEmptyState>
             ) : (
               <>
+                {isPublic && chat.catchUpSummary ? <CatchUpCard summary={chat.catchUpSummary} /> : null}
                 {chat.loadingOlder ? (
                   <div className="flex justify-center py-1.5">
                     <Spinner className="size-4 text-muted-foreground" />

@@ -151,6 +151,8 @@ export interface AgentChatActions {
   editMessage: (messageId: string, content: string) => Promise<void>;
   /** Tombstone one of the caller's own messages (design §15). */
   deleteMessage: (messageId: string) => Promise<void>;
+  /** Retry a failed send (design §10). */
+  retryMessage: (message: AgentMessage) => void;
   transcribe: (audio: Blob) => Promise<string>;
   resolveApproval: (callId: string, approve: boolean) => Promise<void>;
   newChat: () => void;
@@ -470,7 +472,8 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
       setError(null);
       // Show the user's message immediately (then the typing indicator), rather
       // than waiting for the whole tool loop to finish before it appears.
-      setMessages((current) => [...current, buildOptimisticUserMessage(text, files)]);
+      const optimistic = buildOptimisticUserMessage(text, files);
+      setMessages((current) => [...current, optimistic]);
       // One key for this send: if the stream drops and we fall back to the plain
       // POST (or the user retries), the server dedupes instead of double-posting.
       const idempotencyKey = newIdempotencyKey();
@@ -514,7 +517,13 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
         const response = await client.sendMessage(text, conversationId, files, options);
         applyResponse(response);
       } catch (err) {
-        if (!isAbort(err)) handleFailure(err);
+        if (!isAbort(err)) {
+          // Keep the message visible, flagged failed, so it can be retried (§10).
+          setMessages((current) =>
+            current.map((m) => (m.id === optimistic.id ? { ...m, failed: true } : m)),
+          );
+          handleFailure(err);
+        }
       } finally {
         abortRef.current = null;
         setSending(false);
@@ -530,6 +539,15 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
       sending,
       streamingEnabled,
     ],
+  );
+
+  const retryMessage = React.useCallback(
+    (message: AgentMessage) => {
+      // Drop the failed placeholder and resend its text (idempotency-keyed anew).
+      setMessages((current) => current.filter((m) => m.id !== message.id));
+      void send(message.content ?? "");
+    },
+    [send],
   );
 
   const transcribe = React.useCallback(
@@ -862,6 +880,7 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
     replyingTo,
     resolveApproval,
     resolvingApprovalId,
+    retryMessage,
     saveDraft,
     search,
     send,

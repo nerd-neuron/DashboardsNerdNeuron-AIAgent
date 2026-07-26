@@ -105,6 +105,8 @@ export interface AgentMessage
    * animation (a visible blink).
    */
   client_key?: string;
+  /** Client-only: this optimistic send failed and can be retried (design §10). */
+  failed?: boolean;
 }
 
 // ---------------------------------------------------------------- Collaboration

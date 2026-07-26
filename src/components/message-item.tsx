@@ -50,6 +50,8 @@ export interface MessageItemProps {
   onEdit?: (message: AgentMessage, content: string) => void;
   /** Delete (tombstone) this message (own messages only). */
   onDelete?: (message: AgentMessage) => void;
+  /** Retry a failed send. */
+  onRetry?: (message: AgentMessage) => void;
 }
 
 function initials(name: string): string {
@@ -217,6 +219,7 @@ export function MessageItem({
   onEdit,
   onJumpTo,
   onReply,
+  onRetry,
   replyTo,
   senderRole,
   showIdentity = false,
@@ -341,9 +344,26 @@ export function MessageItem({
         ) : (
           <>
             {message.content ? (
-              <ChatMessageBubble className="whitespace-pre-wrap" from="user">
+              <ChatMessageBubble
+                className={cn("whitespace-pre-wrap", message.failed && "opacity-70 ring-1 ring-destructive/50")}
+                from="user"
+              >
                 {message.content}
               </ChatMessageBubble>
+            ) : null}
+            {message.failed ? (
+              <div className="mt-0.5 flex items-center justify-end gap-2 text-destructive text-xs">
+                <span>Failed to send</span>
+                {onRetry ? (
+                  <button
+                    className="rounded px-1.5 py-0.5 font-medium hover:bg-destructive/10"
+                    onClick={() => onRetry(message)}
+                    type="button"
+                  >
+                    Retry
+                  </button>
+                ) : null}
+              </div>
             ) : null}
             {message.edited ? (
               <div className="mt-0.5 text-right text-[10px] text-muted-foreground">edited</div>

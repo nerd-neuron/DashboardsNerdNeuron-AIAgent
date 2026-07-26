@@ -739,6 +739,7 @@ export function AgentPanel({
                             onEdit={canModifyMessage(item.message) ? handleEditMessage : undefined}
                             onJumpTo={isPublic ? jumpToMessage : undefined}
                             onReply={isPublic ? chat.setReplyTo : undefined}
+                            onRetry={chat.retryMessage}
                             replyTo={isPublic ? resolveReply(item.message) : null}
                             senderRole={
                               item.message.sender

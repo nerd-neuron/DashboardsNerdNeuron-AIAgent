@@ -11,6 +11,7 @@ import type {
   AgentRealtimeEvent,
   AgentStreamEvent,
   ContextMeterData,
+  ConversationFile,
   ConversationMyState,
   ConversationParticipant,
   ConversationSummary,
@@ -151,6 +152,8 @@ export interface AgentChatActions {
   saveDraft: (text: string) => void;
   /** Manually fold the open conversation's history into a summary now. */
   summarize: () => Promise<void>;
+  /** Load the files attached to the open conversation (design §6). */
+  listFiles: () => Promise<ConversationFile[]>;
   /** Set (or clear) the message the composer is replying to. */
   setReplyTo: (message: AgentMessage | null) => void;
   clearError: () => void;
@@ -675,6 +678,17 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
     }
   }, [client, conversationId, handleFailure]);
 
+  const listFiles = React.useCallback(async (): Promise<ConversationFile[]> => {
+    if (!conversationId) return [];
+    try {
+      const { files } = await client.listFiles(conversationId);
+      return files ?? [];
+    } catch (err) {
+      handleFailure(err);
+      return [];
+    }
+  }, [client, conversationId, handleFailure]);
+
   const setReplyTo = React.useCallback((message: AgentMessage | null) => {
     setReplyingTo(message);
   }, []);
@@ -691,6 +705,7 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
     currentConversation,
     deleteConversation,
     error,
+    listFiles,
     markRead,
     messages,
     myState,

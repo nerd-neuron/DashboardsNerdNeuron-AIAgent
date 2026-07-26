@@ -24,6 +24,7 @@ import {
 import {
   ChevronsRightIcon,
   CornerUpLeftIcon,
+  FolderIcon,
   HistoryIcon,
   Maximize2Icon,
   Minimize2Icon,
@@ -40,10 +41,11 @@ import { AGENT_MENTION_ID, type MentionItem } from "../mention";
 import { groupMessages } from "../message-group";
 import type { AgentChatActions, AgentChatState } from "../use-agent-chat";
 import { useComposerDraft } from "../use-composer-draft";
-import type { AgentConfig, AgentMessage } from "../types";
+import type { AgentConfig, AgentMessage, ConversationFile } from "../types";
 import { AgentComposer } from "./agent-composer";
 import { AgentVisibilityControl } from "./agent-visibility-control";
 import { ChatScroller } from "./chat-scroller";
+import { FilesTab } from "./files-tab";
 import { MessageItem, type ReplyReference } from "./message-item";
 import { ThinkingIndicator } from "./thinking-indicator";
 import { ToolActivityGroup } from "./tool-activity-group";
@@ -123,7 +125,9 @@ export function AgentPanel({
     conversationEpoch: chat.conversationEpoch,
     backendDraft: chat.myState?.draft_text,
   });
-  const [view, setView] = React.useState<"chat" | "history">("chat");
+  const [view, setView] = React.useState<"chat" | "history" | "files">("chat");
+  const [conversationFiles, setConversationFiles] = React.useState<ConversationFile[]>([]);
+  const [filesLoading, setFilesLoading] = React.useState(false);
   const [files, setFiles] = React.useState<File[]>([]);
   const [uploadError, setUploadError] = React.useState<string | null>(null);
   const [dragging, setDragging] = React.useState(false);
@@ -305,6 +309,15 @@ export function AgentPanel({
     void chat.refreshConversations();
   }, [chat]);
 
+  const openFiles = React.useCallback(() => {
+    setView("files");
+    setFilesLoading(true);
+    void chat
+      .listFiles()
+      .then(setConversationFiles)
+      .finally(() => setFilesLoading(false));
+  }, [chat]);
+
   const busy = chat.sending || chat.resolvingApprovalId !== null;
   // While streaming, once the assistant's text bubble has started filling in we
   // hide the "Thinking…" dots (they'd otherwise sit under the live reply). Show
@@ -409,6 +422,24 @@ export function AgentPanel({
           <TooltipContent>History</TooltipContent>
         </Tooltip>
 
+        {chat.conversationId ? (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  aria-label="Files"
+                  onClick={view === "files" ? () => setView("chat") : openFiles}
+                  size="icon-sm"
+                  variant="ghost"
+                >
+                  <FolderIcon />
+                </Button>
+              }
+            />
+            <TooltipContent>Files</TooltipContent>
+          </Tooltip>
+        ) : null}
+
         <Tooltip>
           <TooltipTrigger
             render={
@@ -457,7 +488,18 @@ export function AgentPanel({
         </ChatHeaderActions>
       </ChatHeader>
 
-      {view === "history" ? (
+      {view === "files" ? (
+        <FilesTab
+          files={conversationFiles}
+          loading={filesLoading}
+          onBack={() => setView("chat")}
+          onJumpToMessage={(id) => {
+            setView("chat");
+            window.setTimeout(() => jumpToMessage(id), 0);
+          }}
+          participants={chat.participants}
+        />
+      ) : view === "history" ? (
         <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-2">
           {chat.conversations.length === 0 ? (
             <p className="p-4 text-center text-muted-foreground text-sm">

@@ -18,6 +18,7 @@ import {
   cn,
   ContextMeter,
   Skeleton,
+  Spinner,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -660,6 +661,7 @@ export function AgentPanel({
           <ChatScroller
             className={cn(agentMode && "mx-auto w-full max-w-3xl")}
             onReachBottom={handleReachBottom}
+            onReachTop={chat.loadOlder}
           >
             {booting && chat.messages.length === 0 ? (
               <ConversationSkeleton />
@@ -687,6 +689,11 @@ export function AgentPanel({
               </ChatEmptyState>
             ) : (
               <>
+                {chat.loadingOlder ? (
+                  <div className="flex justify-center py-1.5">
+                    <Spinner className="size-4 text-muted-foreground" />
+                  </div>
+                ) : null}
                 {(() => {
                   const grouped = groupMessages(chat.messages);
                   const anchorKey = newMessageAnchorId

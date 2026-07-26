@@ -137,6 +137,10 @@ export interface AgentChatState {
   realtimeStatus: "connecting" | "open" | "closed" | "idle";
   /** The message the composer is replying to (null = not replying). */
   replyingTo: AgentMessage | null;
+  /** Whether older messages remain to page in (design §12). */
+  hasMore: boolean;
+  /** A previous page of messages is currently loading. */
+  loadingOlder: boolean;
 }
 
 export interface AgentChatActions {
@@ -166,6 +170,8 @@ export interface AgentChatActions {
   summarize: () => Promise<void>;
   /** Load the files attached to the open conversation (design §6). */
   listFiles: () => Promise<ConversationFile[]>;
+  /** Load the previous page of messages (scroll-up pagination, design §12). */
+  loadOlder: () => Promise<void>;
   /** Full-text search across the caller's conversations + messages (design §13). */
   search: (query: string) => Promise<SearchResult[]>;
   /** Set (or clear) the message the composer is replying to. */
@@ -216,6 +222,11 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
   const [replyingTo, setReplyingTo] = React.useState<AgentMessage | null>(null);
   // In-flight send's aborter, for the Stop button (design §8/§10).
   const abortRef = React.useRef<AbortController | null>(null);
+  // Older-message pagination (design §12): scroll up to load previous pages.
+  const [hasMore, setHasMore] = React.useState(false);
+  const [oldestSeq, setOldestSeq] = React.useState<number | null>(null);
+  const [loadingOlder, setLoadingOlder] = React.useState(false);
+  const loadingOlderRef = React.useRef(false);
 
   // Detect a collab-capable backend from the shape of what it returns. Sticky —
   // the backend never downgrades mid-session, so once proven we keep drafts and
@@ -569,6 +580,8 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
     setParticipants([]);
     setMyState(null);
     setTypingUsers({});
+    setHasMore(false);
+    setOldestSeq(null);
     setConversationEpoch((e) => e + 1);
   }, []);
 
@@ -610,6 +623,8 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
         setParticipants(payload.participants ?? []);
         setMyState(payload.my_state ?? null);
         setTypingUsers({});
+        setHasMore(Boolean(payload.has_more));
+        setOldestSeq(payload.oldest_seq ?? null);
         setConversationEpoch((e) => e + 1);
       } catch (err) {
         // The cached/last conversation may have been deleted, or access revoked
@@ -624,6 +639,30 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
     },
     [client, handleFailure, newChat],
   );
+
+  const loadOlder = React.useCallback(async () => {
+    if (!conversationId || !hasMore || oldestSeq == null || loadingOlderRef.current) return;
+    loadingOlderRef.current = true;
+    setLoadingOlder(true);
+    try {
+      const payload = await client.getConversation(conversationId, { beforeSeq: oldestSeq });
+      const older = payload.messages ?? [];
+      if (older.length) {
+        setMessages((current) => {
+          const seen = new Set(current.map((m) => m.id));
+          const fresh = older.filter((m) => !seen.has(m.id));
+          return fresh.length ? [...fresh, ...current] : current;
+        });
+      }
+      setOldestSeq(payload.oldest_seq ?? null);
+      setHasMore(Boolean(payload.has_more));
+    } catch (err) {
+      handleFailure(err);
+    } finally {
+      loadingOlderRef.current = false;
+      setLoadingOlder(false);
+    }
+  }, [client, conversationId, handleFailure, hasMore, oldestSeq]);
 
   const deleteConversation = React.useCallback(
     async (id: string) => {
@@ -807,7 +846,10 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
     deleteMessage,
     editMessage,
     error,
+    hasMore,
     listFiles,
+    loadOlder,
+    loadingOlder,
     markRead,
     messages,
     myState,

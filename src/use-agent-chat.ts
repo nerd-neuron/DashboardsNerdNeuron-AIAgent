@@ -16,6 +16,7 @@ import type {
   ConversationParticipant,
   ConversationSummary,
   PendingApproval,
+  SearchResult,
   SendOptions,
 } from "./types";
 
@@ -154,6 +155,8 @@ export interface AgentChatActions {
   summarize: () => Promise<void>;
   /** Load the files attached to the open conversation (design §6). */
   listFiles: () => Promise<ConversationFile[]>;
+  /** Full-text search across the caller's conversations + messages (design §13). */
+  search: (query: string) => Promise<SearchResult[]>;
   /** Set (or clear) the message the composer is replying to. */
   setReplyTo: (message: AgentMessage | null) => void;
   clearError: () => void;
@@ -689,6 +692,20 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
     }
   }, [client, conversationId, handleFailure]);
 
+  const search = React.useCallback(
+    async (query: string): Promise<SearchResult[]> => {
+      if (!query.trim()) return [];
+      try {
+        const { results } = await client.search(query, 20);
+        return results ?? [];
+      } catch (err) {
+        handleFailure(err);
+        return [];
+      }
+    },
+    [client, handleFailure],
+  );
+
   const setReplyTo = React.useCallback((message: AgentMessage | null) => {
     setReplyingTo(message);
   }, []);
@@ -719,6 +736,7 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
     resolveApproval,
     resolvingApprovalId,
     saveDraft,
+    search,
     send,
     sending,
     setReplyTo,

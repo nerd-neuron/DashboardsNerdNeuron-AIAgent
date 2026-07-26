@@ -214,6 +214,15 @@ export interface SearchResult {
   title: string;
   visibility: ConversationVisibility;
   updated_at: string;
+  /** Best-matching text excerpt around the hit (backend may omit). */
+  snippet?: string | null;
+  /** The matched message, to jump straight to it on open (backend may omit). */
+  message_id?: string | null;
+  message_seq?: number | null;
+  /** A matched file's name, when the hit was in a filename (backend may omit). */
+  matched_filename?: string | null;
+  /** Participants shown as avatars for public results (backend may omit). */
+  participants?: { name: string; avatar_url?: string | null }[];
 }
 
 /** Optional collaboration inputs on a send (backward compatible). */

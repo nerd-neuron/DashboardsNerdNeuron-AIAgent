@@ -28,6 +28,7 @@ import {
   HistoryIcon,
   Maximize2Icon,
   Minimize2Icon,
+  SearchIcon,
   SquarePenIcon,
   Trash2Icon,
   UploadCloudIcon,
@@ -47,6 +48,7 @@ import { AgentVisibilityControl } from "./agent-visibility-control";
 import { ChatScroller } from "./chat-scroller";
 import { FilesTab } from "./files-tab";
 import { MessageItem, type ReplyReference } from "./message-item";
+import { SearchView } from "./search-view";
 import { ThinkingIndicator } from "./thinking-indicator";
 import { ToolActivityGroup } from "./tool-activity-group";
 import { ToolApprovalCard } from "./tool-approval-card";
@@ -125,7 +127,7 @@ export function AgentPanel({
     conversationEpoch: chat.conversationEpoch,
     backendDraft: chat.myState?.draft_text,
   });
-  const [view, setView] = React.useState<"chat" | "history" | "files">("chat");
+  const [view, setView] = React.useState<"chat" | "history" | "files" | "search">("chat");
   const [conversationFiles, setConversationFiles] = React.useState<ConversationFile[]>([]);
   const [filesLoading, setFilesLoading] = React.useState(false);
   const [files, setFiles] = React.useState<File[]>([]);
@@ -410,6 +412,22 @@ export function AgentPanel({
           <TooltipTrigger
             render={
               <Button
+                aria-label="Search"
+                onClick={() => setView(view === "search" ? "chat" : "search")}
+                size="icon-sm"
+                variant="ghost"
+              >
+                <SearchIcon />
+              </Button>
+            }
+          />
+          <TooltipContent>Search</TooltipContent>
+        </Tooltip>
+
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
                 aria-label="Conversation history"
                 onClick={view === "history" ? () => setView("chat") : openHistory}
                 size="icon-sm"
@@ -488,7 +506,15 @@ export function AgentPanel({
         </ChatHeaderActions>
       </ChatHeader>
 
-      {view === "files" ? (
+      {view === "search" ? (
+        <SearchView
+          onBack={() => setView("chat")}
+          onOpen={(id) => {
+            void chat.openConversation(id).then(() => setView("chat"));
+          }}
+          onSearch={chat.search}
+        />
+      ) : view === "files" ? (
         <FilesTab
           files={conversationFiles}
           loading={filesLoading}

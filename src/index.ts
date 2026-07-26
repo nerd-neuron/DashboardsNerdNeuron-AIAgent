@@ -16,7 +16,7 @@ export { AgentWidget, type AgentWidgetProps } from "./components/agent-widget";
 export { ChatScroller, type ChatScrollerProps } from "./components/chat-scroller";
 export { CopyButton, type CopyButtonProps } from "./components/copy-button";
 export { DocumentCard } from "./components/document-card";
-export { MessageItem } from "./components/message-item";
+export { MessageItem, type MessageItemProps, type ReplyReference } from "./components/message-item";
 export { TaskChecklist } from "./components/task-checklist";
 export { ThinkingIndicator, type ThinkingIndicatorProps } from "./components/thinking-indicator";
 export { ToolActivityGroup, type ToolActivityGroupProps } from "./components/tool-activity-group";

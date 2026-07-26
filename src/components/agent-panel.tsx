@@ -23,6 +23,7 @@ import {
 } from "@cntyclub/ui-react";
 import {
   ChevronsRightIcon,
+  CornerUpLeftIcon,
   HistoryIcon,
   Maximize2Icon,
   Minimize2Icon,
@@ -38,14 +39,34 @@ import { acceptAttribute, attachmentsEnabled, validateFile, type MediaCapabiliti
 import { groupMessages } from "../message-group";
 import type { AgentChatActions, AgentChatState } from "../use-agent-chat";
 import { useComposerDraft } from "../use-composer-draft";
-import type { AgentConfig } from "../types";
+import type { AgentConfig, AgentMessage } from "../types";
 import { AgentComposer } from "./agent-composer";
 import { AgentVisibilityControl } from "./agent-visibility-control";
 import { ChatScroller } from "./chat-scroller";
-import { MessageItem } from "./message-item";
+import { MessageItem, type ReplyReference } from "./message-item";
 import { ThinkingIndicator } from "./thinking-indicator";
 import { ToolActivityGroup } from "./tool-activity-group";
 import { ToolApprovalCard } from "./tool-approval-card";
+
+/** CSS.escape with a safe fallback for older engines / SSR. */
+function cssEscape(value: string): string {
+  if (typeof CSS !== "undefined" && typeof CSS.escape === "function") return CSS.escape(value);
+  return value.replace(/["\\]/g, "\\$&");
+}
+
+/** A shareable deep link to a specific message (the open flow reads these params, §12). */
+function buildMessageLink(conversationId: string | null, message: AgentMessage): string | null {
+  if (typeof window === "undefined" || !conversationId) return null;
+  const url = new URL(window.location.href);
+  url.searchParams.set("ccAgentConversation", conversationId);
+  url.searchParams.set("ccAgentMessage", message.seq != null ? String(message.seq) : message.id);
+  return url.toString();
+}
+
+/** One-line snippet of a message body for reply chips / references. */
+function messageSnippet(message: AgentMessage, max = 80): string {
+  return (message.content ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+}
 
 /** Human tooltip for the context meter, by fill state. */
 function contextMeterLabel(meter: NonNullable<AgentChatState["contextMeter"]>): string {
@@ -128,6 +149,67 @@ export function AgentPanel({
     if (names.length === 2) return `${names[0]} and ${names[1]} are typing…`;
     return `${names.length} people are typing…`;
   }, [chat.typingUsers]);
+
+  // ----- collab (§5): per-message identity, reply references, jump & copy-link -----
+  // Only in public conversations; private stays byte-identical (no reply affordances).
+  const isPublic = chat.currentConversation?.visibility === "public";
+  const participantsById = React.useMemo(() => {
+    const map = new Map<string, (typeof chat.participants)[number]>();
+    for (const participant of chat.participants) map.set(participant.user_id, participant);
+    return map;
+  }, [chat.participants]);
+  const messagesById = React.useMemo(() => {
+    const map = new Map<string, AgentMessage>();
+    for (const message of chat.messages) map.set(message.id, message);
+    return map;
+  }, [chat.messages]);
+
+  const replyAuthorName = React.useCallback(
+    (message: AgentMessage): string =>
+      message.role === "assistant" ? agentName : (message.sender?.name ?? "You"),
+    [agentName],
+  );
+
+  const resolveReply = React.useCallback(
+    (message: AgentMessage): ReplyReference | null => {
+      if (!message.reply_to_id) return null;
+      const target = messagesById.get(message.reply_to_id);
+      if (!target) return { authorName: "", deleted: true, id: message.reply_to_id, snippet: "" };
+      return {
+        authorName: replyAuthorName(target),
+        deleted: Boolean(target.deleted),
+        id: target.id,
+        snippet: messageSnippet(target),
+      };
+    },
+    [messagesById, replyAuthorName],
+  );
+
+  const jumpToMessage = React.useCallback((messageId: string) => {
+    if (typeof document === "undefined") return;
+    const el = document.querySelector(`[data-message-id="${cssEscape(messageId)}"]`) as HTMLElement | null;
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    // Brief highlight so the eye lands on the target — WAAPI, no CSS dependency.
+    if (typeof el.animate === "function") {
+      el.animate([{ backgroundColor: "rgba(127,127,127,0.18)" }, { backgroundColor: "transparent" }], {
+        duration: 1100,
+        easing: "ease-out",
+      });
+    }
+  }, []);
+
+  const copyMessageLink = React.useCallback(
+    (message: AgentMessage) => {
+      const link = buildMessageLink(chat.conversationId, message);
+      if (link && typeof navigator !== "undefined" && navigator.clipboard) {
+        void navigator.clipboard.writeText(link).catch(() => {
+          /* clipboard unavailable — non-fatal */
+        });
+      }
+    },
+    [chat.conversationId],
+  );
 
   // Mirror the draft to the backend too (debounced) so it can follow the user
   // across devices. No-op until the collab backend is live (saveDraft is gated);
@@ -446,6 +528,7 @@ export function AgentPanel({
                         initial={{ opacity: 0, y: 8 }}
                         animate={{ opacity: 1, y: 0 }}
                         transition={{ duration: 0.18, ease: "easeOut" }}
+                        data-message-id={item.kind !== "tool-activity" ? item.message.id : undefined}
                       >
                         {item.kind === "tool-activity" ? (
                           <ChatMessage from="assistant">
@@ -455,7 +538,20 @@ export function AgentPanel({
                             />
                           </ChatMessage>
                         ) : (
-                          <MessageItem animate={item.key === liveAssistantKey} message={item.message} />
+                          <MessageItem
+                            animate={item.key === liveAssistantKey}
+                            message={item.message}
+                            onCopyLink={isPublic ? copyMessageLink : undefined}
+                            onJumpTo={isPublic ? jumpToMessage : undefined}
+                            onReply={isPublic ? chat.setReplyTo : undefined}
+                            replyTo={isPublic ? resolveReply(item.message) : null}
+                            senderRole={
+                              item.message.sender
+                                ? participantsById.get(item.message.sender.id)?.role
+                                : undefined
+                            }
+                            showIdentity={isPublic}
+                          />
                         )}
                       </motion.div>
                     </React.Fragment>
@@ -488,6 +584,28 @@ export function AgentPanel({
                 type="button"
               >
                 Dismiss
+              </button>
+            </div>
+          ) : null}
+
+          {chat.replyingTo ? (
+            <div className="mx-3 mb-1 flex items-center gap-2 rounded-lg border border-border/60 bg-muted/40 px-3 py-1.5 text-xs">
+              <CornerUpLeftIcon className="size-3.5 shrink-0 text-primary" />
+              <div className="min-w-0 flex-1 truncate">
+                <span className="font-medium text-foreground/80">
+                  Replying to {replyAuthorName(chat.replyingTo)}
+                </span>
+                {messageSnippet(chat.replyingTo, 60) ? (
+                  <span className="ml-1.5 text-muted-foreground">{messageSnippet(chat.replyingTo, 60)}</span>
+                ) : null}
+              </div>
+              <button
+                aria-label="Cancel reply"
+                className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                onClick={() => chat.setReplyTo(null)}
+                type="button"
+              >
+                <XIcon className="size-3.5" />
               </button>
             </div>
           ) : null}

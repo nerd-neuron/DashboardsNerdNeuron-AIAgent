@@ -1,36 +1,216 @@
 "use client";
 
-import { ChatMessage, ChatMessageBubble, cn, Markdown } from "@cntyclub/ui-react";
-import { FileTextIcon } from "lucide-react";
+import {
+  Avatar,
+  AvatarFallback,
+  AvatarImage,
+  ChatMessage,
+  ChatMessageBubble,
+  cn,
+  Markdown,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@cntyclub/ui-react";
+import { CornerUpLeftIcon, FileTextIcon, LinkIcon } from "lucide-react";
 import * as React from "react";
 
 import { IMAGE_ACCEPT } from "../file-support";
-import type { AgentMessage } from "../types";
+import type { AgentMessage, ParticipantRole } from "../types";
 import { useSmoothText } from "../use-smooth-text";
 import { AgentImageLightbox } from "./agent-image-lightbox";
 import { CopyButton } from "./copy-button";
 
 const isImageAttachment = (format: string) => IMAGE_ACCEPT.includes(`.${format.toLowerCase()}`);
 
+/** A resolved reference to the message a bubble replies to (design §5). */
+export interface ReplyReference {
+  id: string;
+  authorName: string;
+  snippet: string;
+  deleted: boolean;
+}
+
+export interface MessageItemProps {
+  animate?: boolean;
+  message: AgentMessage;
+  /** Public conversations show each human author's avatar + name beside their bubble. */
+  showIdentity?: boolean;
+  /** Author's role in the conversation, for a small label (public only). */
+  senderRole?: ParticipantRole;
+  /** The message this one replies to, resolved for the inline reference chip. */
+  replyTo?: ReplyReference | null;
+  /** Start a reply to this message. */
+  onReply?: (message: AgentMessage) => void;
+  /** Jump the transcript to a message (clicking the reply reference). */
+  onJumpTo?: (messageId: string) => void;
+  /** Copy a deep link to this message. */
+  onCopyLink?: (message: AgentMessage) => void;
+}
+
+function initials(name: string): string {
+  const parts = name.trim().split(/\s+/).slice(0, 2);
+  return parts.map((p) => p[0]?.toUpperCase() ?? "").join("") || "?";
+}
+
+const ROLE_LABEL: Record<ParticipantRole, string> = {
+  admin: "Admin",
+  member: "",
+  owner: "Owner",
+};
+
+/** Inline "replying to …" reference above a bubble; click to jump to the original. */
+function ReplyChip({
+  align,
+  onJumpTo,
+  reference,
+}: {
+  align: "start" | "end";
+  onJumpTo?: (id: string) => void;
+  reference: ReplyReference;
+}) {
+  const clickable = Boolean(onJumpTo) && !reference.deleted;
+  return (
+    <div className={cn("flex", align === "end" && "justify-end")}>
+      <button
+        className={cn(
+          "mb-1 flex max-w-full items-center gap-1.5 rounded-md border-primary/40 border-l-2 bg-muted/40 py-0.5 pr-2 pl-1.5 text-left text-muted-foreground text-xs",
+          clickable && "cursor-pointer hover:bg-muted/70",
+        )}
+        disabled={!clickable}
+        onClick={clickable ? () => onJumpTo?.(reference.id) : undefined}
+        type="button"
+      >
+        <CornerUpLeftIcon className="size-3 shrink-0" />
+        {reference.deleted ? (
+          <span className="italic">deleted message</span>
+        ) : (
+          <>
+            <span className="shrink-0 font-medium text-foreground/80">{reference.authorName}</span>
+            <span className="min-w-0 truncate">{reference.snippet}</span>
+          </>
+        )}
+      </button>
+    </div>
+  );
+}
+
+/** Hover-revealed actions under a bubble: reply, copy-link, copy-text. */
+function MessageActions({
+  align,
+  message,
+  onCopyLink,
+  onReply,
+  text,
+}: {
+  align: "start" | "end";
+  message: AgentMessage;
+  onCopyLink?: (m: AgentMessage) => void;
+  onReply?: (m: AgentMessage) => void;
+  text?: string;
+}) {
+  if (!onReply && !onCopyLink && !text) return null;
+  return (
+    <div
+      className={cn(
+        "mt-0.5 flex items-center gap-0.5 opacity-0 transition-opacity",
+        "focus-within:opacity-100 group-hover:opacity-100",
+        align === "end" && "justify-end",
+      )}
+    >
+      {onReply ? (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <button
+                aria-label="Reply"
+                className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                onClick={() => onReply(message)}
+                type="button"
+              >
+                <CornerUpLeftIcon className="size-3.5" />
+              </button>
+            }
+          />
+          <TooltipContent>Reply</TooltipContent>
+        </Tooltip>
+      ) : null}
+      {onCopyLink ? (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <button
+                aria-label="Copy link to message"
+                className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                onClick={() => onCopyLink(message)}
+                type="button"
+              >
+                <LinkIcon className="size-3.5" />
+              </button>
+            }
+          />
+          <TooltipContent>Copy link</TooltipContent>
+        </Tooltip>
+      ) : null}
+      {text ? <CopyButton text={text} /> : null}
+    </div>
+  );
+}
+
 /**
  * Renders a user or assistant *text* message. Tool activity (assistant
  * tool_calls and tool results) is grouped and rendered by `ToolActivityGroup`
  * via `groupMessages`, so this component ignores tool messages.
  *
- * `animate` marks the live reply currently streaming in: its text reveals with
- * a smooth typewriter (see `useSmoothText`) instead of popping in per chunk.
+ * In public conversations it also shows the human author's avatar + name, an
+ * inline "replying to …" reference (click to jump), an "edited" marker, and a
+ * tombstone for deleted messages — so a multi-person thread stays legible
+ * (design §5). `animate` marks the live streaming reply for the typewriter.
  */
-export function MessageItem({ animate = false, message }: { animate?: boolean; message: AgentMessage }) {
+export function MessageItem({
+  animate = false,
+  message,
+  onCopyLink,
+  onJumpTo,
+  onReply,
+  replyTo,
+  senderRole,
+  showIdentity = false,
+}: MessageItemProps) {
   const [lightboxSrc, setLightboxSrc] = React.useState<string | null>(null);
   // Called unconditionally (before the role branches) to keep hook order stable.
   const displayed = useSmoothText(message.content ?? "", animate && message.role === "assistant");
+
+  // Tombstone — keep a placeholder so replies/threads referencing it still read
+  // sensibly and it doesn't just vanish (design §2/§15).
+  if (message.deleted) {
+    return (
+      <ChatMessage className="group" from={message.role === "user" ? "user" : "assistant"}>
+        <div className={cn("text-muted-foreground text-xs italic", message.role === "user" && "text-right")}>
+          This message was deleted
+        </div>
+      </ChatMessage>
+    );
+  }
 
   if (message.role === "user") {
     const attachments = message.attachments ?? [];
     const images = attachments.filter((a) => isImageAttachment(a.format) && a.url);
     const others = attachments.filter((a) => !isImageAttachment(a.format) || !a.url);
+    const sender = message.sender;
     return (
       <ChatMessage className="group" from="user">
+        {showIdentity && sender ? (
+          <div className="mb-0.5 flex items-center justify-end gap-1.5 text-muted-foreground text-xs">
+            <span className="font-medium text-foreground/80">{sender.name}</span>
+            {senderRole && ROLE_LABEL[senderRole] ? <span>· {ROLE_LABEL[senderRole]}</span> : null}
+            <Avatar className="size-5">
+              {sender.avatar_url ? <AvatarImage alt={sender.name} src={sender.avatar_url} /> : null}
+              <AvatarFallback className="text-[9px]">{initials(sender.name)}</AvatarFallback>
+            </Avatar>
+          </div>
+        ) : null}
+        {replyTo ? <ReplyChip align="end" onJumpTo={onJumpTo} reference={replyTo} /> : null}
         {images.length > 0 ? (
           <div className="flex flex-wrap justify-end gap-1.5">
             {images.map((attachment) => (
@@ -68,18 +248,16 @@ export function MessageItem({ animate = false, message }: { animate?: boolean; m
             {message.content}
           </ChatMessageBubble>
         ) : null}
-        {/* Copy the user's own message. Hover/focus-revealed, right-aligned to
-            match the user bubble's side. */}
-        {message.content ? (
-          <div
-            className={cn(
-              "mt-0.5 flex justify-end opacity-0 transition-opacity",
-              "group-hover:opacity-100 focus-within:opacity-100",
-            )}
-          >
-            <CopyButton text={message.content} />
-          </div>
+        {message.edited ? (
+          <div className="mt-0.5 text-right text-[10px] text-muted-foreground">edited</div>
         ) : null}
+        <MessageActions
+          align="end"
+          message={message}
+          onCopyLink={onCopyLink}
+          onReply={onReply}
+          text={message.content ?? undefined}
+        />
         <AgentImageLightbox onClose={() => setLightboxSrc(null)} src={lightboxSrc} />
       </ChatMessage>
     );
@@ -89,6 +267,7 @@ export function MessageItem({ animate = false, message }: { animate?: boolean; m
     if (!message.content || !message.content.trim()) return null;
     return (
       <ChatMessage className="group" from="assistant">
+        {replyTo ? <ReplyChip align="start" onJumpTo={onJumpTo} reference={replyTo} /> : null}
         <ChatMessageBubble from="assistant">
           {/* Click any image the markdown rendered (e.g. an avatar/logo shown in
               a table cell) to open it full-size. The <img> tags belong to the
@@ -107,17 +286,14 @@ export function MessageItem({ animate = false, message }: { animate?: boolean; m
             <Markdown>{displayed}</Markdown>
           </div>
         </ChatMessageBubble>
-        {/* Copy the full reply (raw markdown). Hidden until the message is
-            hovered/focused so it doesn't clutter the thread. Left-aligned under
-            the bubble, matching the assistant bubble's side. */}
-        <div
-          className={cn(
-            "mt-0.5 flex opacity-0 transition-opacity",
-            "group-hover:opacity-100 focus-within:opacity-100",
-          )}
-        >
-          <CopyButton text={message.content} />
-        </div>
+        {message.edited ? <div className="mt-0.5 text-[10px] text-muted-foreground">edited</div> : null}
+        <MessageActions
+          align="start"
+          message={message}
+          onCopyLink={onCopyLink}
+          onReply={onReply}
+          text={message.content}
+        />
         <AgentImageLightbox onClose={() => setLightboxSrc(null)} src={lightboxSrc} />
       </ChatMessage>
     );

@@ -15,6 +15,7 @@ import type {
   ConversationParticipant,
   ConversationSummary,
   PendingApproval,
+  SendOptions,
 } from "./types";
 
 /** Prefix marking a locally-added user message not yet echoed back by the server. */
@@ -127,6 +128,8 @@ export interface AgentChatState {
   typingUsers: Record<string, string>;
   /** WebSocket connection status for the open conversation. */
   realtimeStatus: "connecting" | "open" | "closed" | "idle";
+  /** The message the composer is replying to (null = not replying). */
+  replyingTo: AgentMessage | null;
 }
 
 export interface AgentChatActions {
@@ -148,6 +151,8 @@ export interface AgentChatActions {
   saveDraft: (text: string) => void;
   /** Manually fold the open conversation's history into a summary now. */
   summarize: () => Promise<void>;
+  /** Set (or clear) the message the composer is replying to. */
+  setReplyTo: (message: AgentMessage | null) => void;
   clearError: () => void;
 }
 
@@ -187,6 +192,9 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
   const [realtimeStatus, setRealtimeStatus] = React.useState<
     "connecting" | "open" | "closed" | "idle"
   >("idle");
+  // The message the composer is currently replying to (design §5); threads the
+  // next send onto its thread and clears once sent.
+  const [replyingTo, setReplyingTo] = React.useState<AgentMessage | null>(null);
 
   // Detect a collab-capable backend from the shape of what it returns. Sticky —
   // the backend never downgrades mid-session, so once proven we keep drafts and
@@ -434,6 +442,15 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
       // One key for this send: if the stream drops and we fall back to the plain
       // POST (or the user retries), the server dedupes instead of double-posting.
       const idempotencyKey = newIdempotencyKey();
+      // Thread this send onto the message being replied to, if any (design §5/§10):
+      // reply_to_id points at that message, thread_root_id at its thread's root so
+      // the backend groups parallel topics without guessing. Cleared right away so
+      // the next message isn't accidentally threaded onto the same one.
+      const reply = replyingTo;
+      setReplyingTo(null);
+      const options: SendOptions = reply
+        ? { idempotencyKey, replyToId: reply.id, threadRootId: reply.thread_root_id ?? reply.id }
+        : { idempotencyKey };
       try {
         if (streamingEnabled) {
           const ctx = { streamingId: null as string | null };
@@ -448,7 +465,7 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
                 handleStreamEvent(event, ctx);
               },
               undefined,
-              { idempotencyKey },
+              options,
             );
             return;
           } catch (err) {
@@ -456,7 +473,7 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
             if (started) throw err;
           }
         }
-        const response = await client.sendMessage(text, conversationId, files, { idempotencyKey });
+        const response = await client.sendMessage(text, conversationId, files, options);
         applyResponse(response);
       } catch (err) {
         handleFailure(err);
@@ -464,7 +481,16 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
         setSending(false);
       }
     },
-    [applyResponse, client, conversationId, handleFailure, handleStreamEvent, sending, streamingEnabled],
+    [
+      applyResponse,
+      client,
+      conversationId,
+      handleFailure,
+      handleStreamEvent,
+      replyingTo,
+      sending,
+      streamingEnabled,
+    ],
   );
 
   const transcribe = React.useCallback(
@@ -646,6 +672,10 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
     }
   }, [client, conversationId, handleFailure]);
 
+  const setReplyTo = React.useCallback((message: AgentMessage | null) => {
+    setReplyingTo(message);
+  }, []);
+
   const clearError = React.useCallback(() => setError(null), []);
 
   return {
@@ -667,11 +697,13 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
     pendingApprovals,
     realtimeStatus,
     refreshConversations,
+    replyingTo,
     resolveApproval,
     resolvingApprovalId,
     saveDraft,
     send,
     sending,
+    setReplyTo,
     setVisibility,
     summarize,
     transcribe,

@@ -36,6 +36,7 @@ import { motion } from "motion/react";
 import * as React from "react";
 
 import { acceptAttribute, attachmentsEnabled, validateFile, type MediaCapabilities } from "../file-support";
+import { AGENT_MENTION_ID, type MentionItem } from "../mention";
 import { groupMessages } from "../message-group";
 import type { AgentChatActions, AgentChatState } from "../use-agent-chat";
 import { useComposerDraft } from "../use-composer-draft";
@@ -211,6 +212,26 @@ export function AgentPanel({
     [chat.conversationId],
   );
 
+  // @-mention targets for the composer: the agent (inserts its handle) + active
+  // participants. Empty in private conversations, which disables the picker (§5).
+  const mentionables = React.useMemo<MentionItem[]>(() => {
+    if (!isPublic) return [];
+    const agent: MentionItem = {
+      id: AGENT_MENTION_ID,
+      isAgent: true,
+      name: agentName,
+      token: config.collaboration?.agentHandle ?? "agent",
+    };
+    const people = chat.participants
+      .filter((participant) => participant.state === "active")
+      .map((participant) => ({
+        avatarUrl: participant.avatar_url,
+        id: participant.user_id,
+        name: participant.name,
+      }));
+    return [agent, ...people];
+  }, [agentName, chat.participants, config.collaboration?.agentHandle, isPublic]);
+
   // Mirror the draft to the backend too (debounced) so it can follow the user
   // across devices. No-op until the collab backend is live (saveDraft is gated);
   // local persistence above is what survives reload/reopen in the meantime.
@@ -243,12 +264,12 @@ export function AgentPanel({
   }, []);
 
   const handleSubmit = React.useCallback(
-    (text: string) => {
+    (text: string, mentionUserIds: string[] = []) => {
       const staged = files;
       clearDraft();
       setFiles([]);
       setUploadError(null);
-      void chat.send(text, staged);
+      void chat.send(text, staged, mentionUserIds.length ? { mentionUserIds } : undefined);
     },
     [chat, clearDraft, files],
   );
@@ -616,6 +637,7 @@ export function AgentPanel({
             className={cn(agentMode && "mx-auto w-full max-w-3xl")}
             disabled={chat.pendingApprovals.length > 0}
             files={files}
+            mentionables={mentionables}
             onError={setUploadError}
             onPickFiles={uploadEnabled ? addFiles : undefined}
             onRemoveFile={removeFile}

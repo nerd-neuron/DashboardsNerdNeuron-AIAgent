@@ -133,7 +133,7 @@ export interface AgentChatState {
 }
 
 export interface AgentChatActions {
-  send: (text: string, files?: File[]) => Promise<void>;
+  send: (text: string, files?: File[], options?: { mentionUserIds?: string[] }) => Promise<void>;
   transcribe: (audio: Blob) => Promise<string>;
   resolveApproval: (callId: string, approve: boolean) => Promise<void>;
   newChat: () => void;
@@ -431,7 +431,7 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
   const streamingEnabled = config.streaming !== false && typeof ReadableStream !== "undefined";
 
   const send = React.useCallback(
-    async (text: string, files?: File[]) => {
+    async (text: string, files?: File[], sendOpts?: { mentionUserIds?: string[] }) => {
       if (sending) return;
       if (!text.trim() && !(files && files.length)) return;
       setSending(true);
@@ -445,12 +445,15 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
       // Thread this send onto the message being replied to, if any (design §5/§10):
       // reply_to_id points at that message, thread_root_id at its thread's root so
       // the backend groups parallel topics without guessing. Cleared right away so
-      // the next message isn't accidentally threaded onto the same one.
+      // the next message isn't accidentally threaded onto the same one. @-mentioned
+      // user ids ride along so the backend records mentions for the right people.
       const reply = replyingTo;
       setReplyingTo(null);
-      const options: SendOptions = reply
-        ? { idempotencyKey, replyToId: reply.id, threadRootId: reply.thread_root_id ?? reply.id }
-        : { idempotencyKey };
+      const options: SendOptions = {
+        idempotencyKey,
+        ...(reply ? { replyToId: reply.id, threadRootId: reply.thread_root_id ?? reply.id } : {}),
+        ...(sendOpts?.mentionUserIds?.length ? { mentionUserIds: sendOpts.mentionUserIds } : {}),
+      };
       try {
         if (streamingEnabled) {
           const ctx = { streamingId: null as string | null };

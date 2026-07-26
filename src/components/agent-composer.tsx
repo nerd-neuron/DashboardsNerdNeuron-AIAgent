@@ -1,18 +1,27 @@
 "use client";
 
-import { Button, cn } from "@cntyclub/ui-react";
-import { ArrowUpIcon, FileTextIcon, MicIcon, PaperclipIcon, XIcon } from "lucide-react";
+import { Avatar, AvatarFallback, AvatarImage, Button, cn } from "@cntyclub/ui-react";
+import { ArrowUpIcon, BotIcon, FileTextIcon, MicIcon, PaperclipIcon, XIcon } from "lucide-react";
 import * as React from "react";
 
 import { formatBytes, isImageFile } from "../file-support";
+import {
+  type ActiveMention,
+  applyMention,
+  filterMentions,
+  findActiveMention,
+  type MentionItem,
+  mentionInitials,
+  resolveMentionIds,
+} from "../mention";
 import { AgentImageLightbox } from "./agent-image-lightbox";
 import { AgentVoiceRecorder } from "./agent-voice-recorder";
 
 export interface AgentComposerProps {
   value: string;
   onValueChange: (value: string) => void;
-  /** Submit the trimmed text plus any staged files. */
-  onSubmit: (text: string) => void;
+  /** Submit the trimmed text, the ids of any @-mentioned users, plus staged files. */
+  onSubmit: (text: string, mentionUserIds: string[]) => void;
   /** Hard-disable the input entirely (e.g. a pending approval must be resolved). */
   disabled?: boolean;
   /**
@@ -33,6 +42,8 @@ export interface AgentComposerProps {
   onTranscribe?: (audio: Blob) => Promise<string>;
   /** Surface a mic/transcription error to the panel's error banner. */
   onError?: (message: string) => void;
+  /** @-mention targets (participants + agent). Omit/empty to disable the picker. */
+  mentionables?: MentionItem[];
 }
 
 /** Append dictated text to what's already typed, inserting a space when needed. */
@@ -55,6 +66,7 @@ export function AgentComposer({
   className,
   disabled,
   files,
+  mentionables,
   onError,
   onPickFiles,
   onRemoveFile,
@@ -73,9 +85,58 @@ export function AgentComposer({
   const canSubmit = !disabled && !busy && (value.trim().length > 0 || files.length > 0);
   const voiceAvailable = Boolean(voiceEnabled && onTranscribe);
 
+  // ----- @-mention autocomplete (design §5) -----
+  const [mention, setMention] = React.useState<ActiveMention | null>(null);
+  const [mentionIndex, setMentionIndex] = React.useState(0);
+  // Mentions the user explicitly picked this composition → their ids on submit.
+  const picked = React.useRef<Map<string, MentionItem>>(new Map());
+  // Caret to restore after a controlled-value insert (a mention replaces @query).
+  const pendingCaret = React.useRef<number | null>(null);
+
+  const mentionItems = React.useMemo(
+    () => (mention ? filterMentions(mentionables ?? [], mention.query).slice(0, 6) : []),
+    [mention, mentionables],
+  );
+  const mentionOpen = mention !== null && mentionItems.length > 0;
+
+  const detectMention = React.useCallback(
+    (text: string, caret: number) => {
+      setMention(mentionables && mentionables.length ? findActiveMention(text, caret) : null);
+      setMentionIndex(0);
+    },
+    [mentionables],
+  );
+
+  const pickMention = React.useCallback(
+    (item: MentionItem) => {
+      const active = mention;
+      if (!active) return;
+      const caret = textareaRef.current?.selectionStart ?? value.length;
+      const result = applyMention(value, active, caret, item);
+      picked.current.set(item.id, item);
+      pendingCaret.current = result.caret;
+      onValueChange(result.text);
+      setMention(null);
+    },
+    [mention, onValueChange, value],
+  );
+
+  // Restore the caret after a mention insert (the value is controlled).
+  React.useEffect(() => {
+    if (pendingCaret.current == null || !textareaRef.current) return;
+    const pos = pendingCaret.current;
+    pendingCaret.current = null;
+    textareaRef.current.focus();
+    textareaRef.current.setSelectionRange(pos, pos);
+  }, [value]);
+
   const submit = React.useCallback(() => {
     if (!canSubmit) return;
-    onSubmit(value.trim());
+    const text = value.trim();
+    const mentionUserIds = resolveMentionIds(text, picked.current);
+    onSubmit(text, mentionUserIds);
+    picked.current.clear();
+    setMention(null);
     textareaRef.current?.focus();
   }, [canSubmit, onSubmit, value]);
 
@@ -144,10 +205,44 @@ export function AgentComposer({
     >
       <div
         className={cn(
-          "flex flex-col gap-1.5 rounded-2xl border border-input bg-popover p-1.5 shadow-xs transition-[border-color,box-shadow] duration-150 focus-within:border-ring/64 focus-within:ring-2 focus-within:ring-ring/24 dark:bg-input/32",
+          "relative flex flex-col gap-1.5 rounded-2xl border border-input bg-popover p-1.5 shadow-xs transition-[border-color,box-shadow] duration-150 focus-within:border-ring/64 focus-within:ring-2 focus-within:ring-ring/24 dark:bg-input/32",
           disabled && "opacity-64",
         )}
       >
+        {mentionOpen ? (
+          <div className="absolute inset-x-1 bottom-full z-20 mb-1.5 overflow-hidden rounded-xl border border-border bg-popover py-1 shadow-md">
+            {mentionItems.map((item, i) => (
+              <button
+                className={cn(
+                  "flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-sm",
+                  i === mentionIndex ? "bg-accent" : "hover:bg-accent/50",
+                )}
+                key={item.id}
+                onMouseDown={(event) => {
+                  event.preventDefault();
+                  pickMention(item);
+                }}
+                onMouseEnter={() => setMentionIndex(i)}
+                type="button"
+              >
+                {item.isAgent ? (
+                  <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/12 text-primary">
+                    <BotIcon className="size-3.5" />
+                  </span>
+                ) : (
+                  <Avatar className="size-6 shrink-0">
+                    {item.avatarUrl ? <AvatarImage alt={item.name} src={item.avatarUrl} /> : null}
+                    <AvatarFallback className="text-[10px]">{mentionInitials(item.name)}</AvatarFallback>
+                  </Avatar>
+                )}
+                <span className="min-w-0 truncate">{item.name}</span>
+                {item.isAgent ? (
+                  <span className="ml-auto shrink-0 text-muted-foreground text-xs">assistant</span>
+                ) : null}
+              </button>
+            ))}
+          </div>
+        ) : null}
         {files.length > 0 ? (
           <div className="flex flex-wrap gap-1.5 px-1 pt-1">
             {ordered.map((preview) =>
@@ -237,11 +332,42 @@ export function AgentComposer({
             <textarea
               className="max-h-36 min-h-8 flex-1 resize-none self-center bg-transparent py-1.5 pl-1.5 text-sm outline-none placeholder:text-muted-foreground"
               disabled={disabled}
-              onChange={(event) => onValueChange(event.target.value)}
+              onChange={(event) => {
+                onValueChange(event.target.value);
+                detectMention(event.target.value, event.target.selectionStart ?? event.target.value.length);
+              }}
+              onClick={(event) => detectMention(value, event.currentTarget.selectionStart ?? value.length)}
               onKeyDown={(event) => {
+                if (mentionOpen) {
+                  if (event.key === "ArrowDown") {
+                    event.preventDefault();
+                    setMentionIndex((i) => (i + 1) % mentionItems.length);
+                    return;
+                  }
+                  if (event.key === "ArrowUp") {
+                    event.preventDefault();
+                    setMentionIndex((i) => (i - 1 + mentionItems.length) % mentionItems.length);
+                    return;
+                  }
+                  if (event.key === "Enter" || event.key === "Tab") {
+                    event.preventDefault();
+                    pickMention(mentionItems[mentionIndex]);
+                    return;
+                  }
+                  if (event.key === "Escape") {
+                    event.preventDefault();
+                    setMention(null);
+                    return;
+                  }
+                }
                 if (event.key === "Enter" && !event.shiftKey) {
                   event.preventDefault();
                   submit();
+                }
+              }}
+              onKeyUp={(event) => {
+                if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+                  detectMention(value, event.currentTarget.selectionStart ?? value.length);
                 }
               }}
               onPaste={onPickFiles ? handlePaste : undefined}

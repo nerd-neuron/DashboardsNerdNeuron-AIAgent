@@ -42,6 +42,11 @@ export {
   resolveToolPresentation,
   type ResolvedToolPresentation,
 } from "./tool-presentation";
+export {
+  AGENT_MENTION_ID,
+  type MentionItem,
+  mentionInitials,
+} from "./mention";
 export { useAlwaysApprove, type AlwaysApproveStore } from "./use-always-approve";
 export { useComposerDraft, type ComposerDraft } from "./use-composer-draft";
 export { useSmoothText } from "./use-smooth-text";

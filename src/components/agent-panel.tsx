@@ -17,6 +17,7 @@ import {
   ChatSuggestions,
   cn,
   ContextMeter,
+  Skeleton,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -83,6 +84,18 @@ function contextMeterLabel(meter: NonNullable<AgentChatState["contextMeter"]>): 
   return `Context ${pct}% used`;
 }
 
+/** Placeholder bubbles shown while the widget loads its last conversation (§1). */
+function ConversationSkeleton() {
+  return (
+    <div className="flex flex-col gap-3 p-1">
+      <Skeleton className="ml-auto h-14 w-3/5 rounded-2xl" />
+      <Skeleton className="h-20 w-4/5 rounded-2xl" />
+      <Skeleton className="ml-auto h-12 w-1/2 rounded-2xl" />
+      <Skeleton className="h-16 w-3/4 rounded-2xl" />
+    </div>
+  );
+}
+
 export interface AgentPanelProps {
   config: AgentConfig;
   chat: AgentChatState & AgentChatActions;
@@ -96,6 +109,9 @@ export interface AgentPanelProps {
   onAlwaysApprove: (toolName: string) => void;
   /** Message id to render a "New messages" divider before (arrived while closed). */
   newMessageAnchorId?: string | null;
+  /** The widget is still bootstrapping its last conversation — show a skeleton
+   *  instead of the empty "new chat" state so opening never flashes (design §1). */
+  booting?: boolean;
   /**
    * Render the close control as a "collapse to the right" affordance (two right
    * chevrons) instead of an ✕. Used by the docked presentation, where closing
@@ -111,6 +127,7 @@ export interface AgentPanelProps {
  */
 export function AgentPanel({
   agentMode,
+  booting,
   canToggleAgentMode,
   chat,
   className,
@@ -609,7 +626,9 @@ export function AgentPanel({
             className={cn(agentMode && "mx-auto w-full max-w-3xl")}
             onReachBottom={handleReachBottom}
           >
-            {chat.messages.length === 0 && !chat.sending ? (
+            {booting && chat.messages.length === 0 ? (
+              <ConversationSkeleton />
+            ) : chat.messages.length === 0 && !chat.sending ? (
               <ChatEmptyState>
                 <ChatEmptyStateIcon />
                 <div>

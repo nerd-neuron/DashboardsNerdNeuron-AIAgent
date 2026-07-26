@@ -595,10 +595,17 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
         setTypingUsers({});
         setConversationEpoch((e) => e + 1);
       } catch (err) {
+        // The cached/last conversation may have been deleted, or access revoked
+        // (removed from the team, or the event unshared) — don't error or
+        // white-screen, fall back to a fresh chat (design §1).
+        if (err instanceof AgentApiError && (err.status === 403 || err.status === 404)) {
+          newChat();
+          return;
+        }
         handleFailure(err);
       }
     },
-    [client, handleFailure],
+    [client, handleFailure, newChat],
   );
 
   const deleteConversation = React.useCallback(

@@ -363,6 +363,7 @@ export function AgentWidget({
             >
               <AgentPanel
                 agentMode={false}
+                booting={!bootstrapDone}
                 canToggleAgentMode={false}
                 chat={chat}
                 className="flex-1"
@@ -413,6 +414,7 @@ export function AgentWidget({
           >
             <AgentPanel
               agentMode={fullscreen && agentMode}
+              booting={!bootstrapDone}
               canToggleAgentMode={isDesktop}
               chat={chat}
               className="flex-1"

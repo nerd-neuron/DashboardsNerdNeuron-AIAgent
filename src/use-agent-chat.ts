@@ -160,6 +160,11 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
   // Latest config without re-subscribing the realtime socket every render.
   const configRef = React.useRef(config);
   configRef.current = config;
+  // Sticky: flips true once the backend returns any collaboration state, proving
+  // it speaks the collab API. Best-effort writes (draft, read receipts) stay
+  // dormant until then, so a pre-collab backend never sees a 404 and private
+  // conversations remain byte-identical to the single-user behavior.
+  const collabCapableRef = React.useRef(false);
 
   const [agentInfo, setAgentInfo] = React.useState<AgentPublicConfig | null>(null);
   const [conversationId, setConversationId] = React.useState<string | null>(null);
@@ -182,6 +187,15 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
   const [realtimeStatus, setRealtimeStatus] = React.useState<
     "connecting" | "open" | "closed" | "idle"
   >("idle");
+
+  // Detect a collab-capable backend from the shape of what it returns. Sticky —
+  // the backend never downgrades mid-session, so once proven we keep drafts and
+  // read receipts flowing (even for brand-new conversations).
+  React.useEffect(() => {
+    if (myState != null || currentConversation?.visibility != null) {
+      collabCapableRef.current = true;
+    }
+  }, [myState, currentConversation]);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -599,7 +613,7 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
 
   const markRead = React.useCallback(
     (seq: number) => {
-      if (!conversationId || seq <= 0) return;
+      if (!conversationId || seq <= 0 || !collabCapableRef.current) return;
       setMyState((current) =>
         current && seq > current.last_read_seq ? { ...current, last_read_seq: seq } : current,
       );
@@ -612,7 +626,7 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
 
   const saveDraft = React.useCallback(
     (text: string) => {
-      if (!conversationId) return;
+      if (!conversationId || !collabCapableRef.current) return;
       void client.saveDraft(conversationId, text).catch(() => {
         /* best-effort */
       });

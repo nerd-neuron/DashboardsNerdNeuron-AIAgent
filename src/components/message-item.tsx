@@ -16,6 +16,7 @@ import { CornerUpLeftIcon, FileTextIcon, LinkIcon, PencilIcon, Trash2Icon } from
 import * as React from "react";
 
 import { IMAGE_ACCEPT } from "../file-support";
+import { messageClock } from "../message-time";
 import type { AgentMessage, ParticipantRole } from "../types";
 import { useSmoothText } from "../use-smooth-text";
 import { AgentImageLightbox } from "./agent-image-lightbox";
@@ -201,6 +202,25 @@ function MessageActions({
   );
 }
 
+/** Small muted meta line under a bubble: the send time (hour:minute only, no
+ *  date — the date lives once in the day's group divider) plus an "edited"
+ *  marker when present. Aligned to the bubble's side. */
+function MessageMeta({ align, edited, iso }: { align: "start" | "end"; edited?: boolean; iso?: string }) {
+  const clock = messageClock(iso);
+  if (!clock && !edited) return null;
+  return (
+    <div
+      className={cn(
+        "mt-0.5 flex items-center gap-1.5 text-[10px] text-muted-foreground",
+        align === "end" && "justify-end",
+      )}
+    >
+      {edited ? <span>edited</span> : null}
+      {clock ? <time dateTime={iso}>{clock}</time> : null}
+    </div>
+  );
+}
+
 /**
  * Renders a user or assistant *text* message. Tool activity (assistant
  * tool_calls and tool results) is grouped and rendered by `ToolActivityGroup`
@@ -365,9 +385,7 @@ export function MessageItem({
                 ) : null}
               </div>
             ) : null}
-            {message.edited ? (
-              <div className="mt-0.5 text-right text-[10px] text-muted-foreground">edited</div>
-            ) : null}
+            <MessageMeta align="end" edited={message.edited} iso={message.created_at} />
             <MessageActions
               align="end"
               message={message}
@@ -407,7 +425,7 @@ export function MessageItem({
             <Markdown>{displayed}</Markdown>
           </div>
         </ChatMessageBubble>
-        {message.edited ? <div className="mt-0.5 text-[10px] text-muted-foreground">edited</div> : null}
+        <MessageMeta align="start" edited={message.edited} iso={message.created_at} />
         <MessageActions
           align="start"
           message={message}

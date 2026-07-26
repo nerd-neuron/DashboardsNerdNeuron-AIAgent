@@ -48,7 +48,8 @@ import * as React from "react";
 
 import { acceptAttribute, attachmentsEnabled, validateFile, type MediaCapabilities } from "../file-support";
 import { AGENT_MENTION_ID, type MentionItem } from "../mention";
-import { groupMessages } from "../message-group";
+import { groupMessages, type RenderItem } from "../message-group";
+import { dayKey, formatDayLabel } from "../message-time";
 import type { AgentChatActions, AgentChatState } from "../use-agent-chat";
 import { useComposerDraft } from "../use-composer-draft";
 import type { AgentConfig, AgentMessage, ConversationFile } from "../types";
@@ -764,14 +765,29 @@ export function AgentPanel({
                       }
                     }
                   }
-                  return grouped.map((item) => (
+                  // Split the flat stream into per-day sections. Each section owns
+                  // one sticky date divider, so exactly one date is pinned at the
+                  // top at a time and the next day's divider pushes it out as you
+                  // scroll — pure `position: sticky`, no scroll listener needed.
+                  const now = new Date();
+                  const sections: { items: RenderItem[]; key: string; label: string }[] = [];
+                  for (const item of grouped) {
+                    const last = sections[sections.length - 1];
+                    const key = item.at ? dayKey(item.at) : (last?.key ?? "today");
+                    if (!last || last.key !== key) {
+                      sections.push({ items: [item], key, label: item.at ? formatDayLabel(item.at, now) : "Today" });
+                    } else {
+                      last.items.push(item);
+                    }
+                  }
+                  const renderItem = (item: RenderItem) => (
                     <React.Fragment key={item.key}>
                       {item.key === anchorKey ? <NewMessagesDivider /> : null}
                       <motion.div
-                        initial={{ opacity: 0, y: 8 }}
                         animate={{ opacity: 1, y: 0 }}
-                        transition={{ duration: 0.18, ease: "easeOut" }}
                         data-message-id={item.kind !== "tool-activity" ? item.message.id : undefined}
+                        initial={{ opacity: 0, y: 8 }}
+                        transition={{ duration: 0.18, ease: "easeOut" }}
                       >
                         {item.kind === "tool-activity" ? (
                           <ChatMessage from="assistant">
@@ -801,6 +817,12 @@ export function AgentPanel({
                         )}
                       </motion.div>
                     </React.Fragment>
+                  );
+                  return sections.map((section) => (
+                    <section className="flex flex-col gap-3" key={`day-${section.key}`}>
+                      <DateDivider label={section.label} />
+                      {section.items.map(renderItem)}
+                    </section>
                   ));
                 })()}
                 {chat.pendingApprovals.map((approval) => (
@@ -887,6 +909,24 @@ export function AgentPanel({
           />
         </Chat>
       )}
+    </div>
+  );
+}
+
+/**
+ * Sticky per-day date header (WhatsApp/Telegram style). Each day's `<section>`
+ * owns one of these; `position: sticky; top: 0` pins the current day's label at
+ * the top of the scroll viewport while its messages scroll under it, and the
+ * next day's header pushes it out on arrival — so exactly one date is ever
+ * pinned. The centered pill is a translucent, blurred island the messages pass
+ * behind; `pointer-events-none` lets clicks reach the bubbles underneath.
+ */
+function DateDivider({ label }: { label: string }) {
+  return (
+    <div className="pointer-events-none sticky top-0 z-10 flex justify-center pt-0.5 pb-1">
+      <span className="rounded-full border border-border/50 bg-background/85 px-2.5 py-0.5 font-medium text-[11px] text-muted-foreground shadow-sm backdrop-blur-sm">
+        {label}
+      </span>
     </div>
   );
 }

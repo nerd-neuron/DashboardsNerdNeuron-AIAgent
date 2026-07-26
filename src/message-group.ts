@@ -14,9 +14,9 @@ export interface ToolStep {
 }
 
 export type RenderItem =
-  | { kind: "user"; key: string; message: AgentMessage }
-  | { kind: "assistant-text"; key: string; message: AgentMessage }
-  | { kind: "tool-activity"; key: string; steps: ToolStep[] };
+  | { kind: "user"; key: string; at: string; message: AgentMessage }
+  | { kind: "assistant-text"; key: string; at: string; message: AgentMessage }
+  | { kind: "tool-activity"; key: string; at: string; steps: ToolStep[] };
 
 /**
  * Collapse the raw message stream into render items: user bubbles, assistant
@@ -32,14 +32,18 @@ export function groupMessages(messages: AgentMessage[]): RenderItem[] {
 
   let group: ToolStep[] | null = null;
   let groupKey = "";
+  // created_at of the message that opened the current tool group, so the
+  // rendered group can be placed under the right date divider like any bubble.
+  let groupAt = "";
   const stepIndexByCallId = new Map<string, number>();
 
   const flush = () => {
     if (group && group.length > 0) {
-      items.push({ key: `tools-${groupKey}`, kind: "tool-activity", steps: group });
+      items.push({ at: groupAt, key: `tools-${groupKey}`, kind: "tool-activity", steps: group });
     }
     group = null;
     groupKey = "";
+    groupAt = "";
     stepIndexByCallId.clear();
   };
 
@@ -48,7 +52,7 @@ export function groupMessages(messages: AgentMessage[]): RenderItem[] {
       flush();
       // `client_key` (when present) survives the optimistic→server id swap,
       // so the bubble's key — and DOM node — stays stable across it.
-      items.push({ key: message.client_key ?? message.id, kind: "user", message });
+      items.push({ at: message.created_at, key: message.client_key ?? message.id, kind: "user", message });
       continue;
     }
 
@@ -56,13 +60,14 @@ export function groupMessages(messages: AgentMessage[]): RenderItem[] {
       const hasText = Boolean(message.content && message.content.trim());
       if (hasText) {
         flush();
-        items.push({ key: message.client_key ?? message.id, kind: "assistant-text", message });
+        items.push({ at: message.created_at, key: message.client_key ?? message.id, kind: "assistant-text", message });
       }
       for (const toolCall of message.tool_calls ?? []) {
         const callId = toolCall.id ?? `${message.id}-${toolCall.name}`;
         if (!group) {
           group = [];
           groupKey = message.id;
+          groupAt = message.created_at;
         }
         stepIndexByCallId.set(callId, group.length);
         group.push({
@@ -80,6 +85,7 @@ export function groupMessages(messages: AgentMessage[]): RenderItem[] {
     if (!group) {
       group = [];
       groupKey = message.id;
+      groupAt = message.created_at;
     }
     const existingIndex = callId ? stepIndexByCallId.get(callId) : undefined;
     if (existingIndex !== undefined) {

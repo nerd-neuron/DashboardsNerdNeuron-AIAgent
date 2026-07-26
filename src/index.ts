@@ -38,6 +38,7 @@ export {
   validateFile,
 } from "./file-support";
 export { groupMessages, type RenderItem, type ToolStep } from "./message-group";
+export { dayKey, formatDayLabel, messageClock } from "./message-time";
 export {
   deriveDetails,
   humanizeToolName,

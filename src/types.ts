@@ -151,6 +151,9 @@ export interface ConversationParticipant {
   state: "active" | "left";
   is_creator: boolean;
   joined_seq: number;
+  /** True for the requesting user — lets the client exclude own messages from
+   *  unread/notifications without a separate /me call (backend may omit). */
+  is_me?: boolean;
 }
 
 /** The calling user's per-conversation state, from the conversation detail. */

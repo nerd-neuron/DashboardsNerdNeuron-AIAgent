@@ -159,6 +159,8 @@ export interface AgentChatActions {
   search: (query: string) => Promise<SearchResult[]>;
   /** Set (or clear) the message the composer is replying to. */
   setReplyTo: (message: AgentMessage | null) => void;
+  /** Mute / unmute notifications for the open conversation (design §7). */
+  setMuted: (muted: boolean) => Promise<void>;
   clearError: () => void;
 }
 
@@ -706,6 +708,19 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
     [client, handleFailure],
   );
 
+  const setMuted = React.useCallback(
+    async (muted: boolean) => {
+      if (!conversationId) return;
+      setMyState((current) => (current ? { ...current, muted } : current));
+      try {
+        await client.setFlags(conversationId, { muted });
+      } catch (err) {
+        handleFailure(err);
+      }
+    },
+    [client, conversationId, handleFailure],
+  );
+
   const setReplyTo = React.useCallback((message: AgentMessage | null) => {
     setReplyingTo(message);
   }, []);
@@ -739,6 +754,7 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
     search,
     send,
     sending,
+    setMuted,
     setReplyTo,
     setVisibility,
     summarize,

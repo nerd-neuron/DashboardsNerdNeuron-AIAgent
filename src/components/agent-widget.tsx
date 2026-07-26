@@ -28,10 +28,16 @@ export interface AgentWidgetProps {
   presentation?: "floating" | "docked";
 }
 
-/** Only "final" assistant/tool messages count as unread (skip streaming stubs). */
-function isUnreadable(message: AgentMessage): boolean {
+/**
+ * Whether a message counts as unread for the closed-widget badge (skip streaming
+ * stubs). Assistant/tool replies always count; another person's message in a
+ * public chat counts too, but never the reader's own — which needs knowing who
+ * "me" is, so human messages only notify once the backend marks is_me (§7).
+ */
+function isUnreadable(message: AgentMessage, myUserId: string | null): boolean {
   if (message.id.startsWith("streaming-")) return false;
-  return message.role === "assistant" || message.role === "tool";
+  if (message.role === "assistant" || message.role === "tool") return true;
+  return Boolean(message.role === "user" && myUserId && message.sender && message.sender.id !== myUserId);
 }
 
 /**
@@ -95,6 +101,11 @@ export function AgentWidget({
   const chat = useAgentChat(config);
   const alwaysApprove = useAlwaysApprove(config.clientId);
   const { messages, pendingApprovals, resolveApproval, resolvingApprovalId, sending } = chat;
+  const myUserId = React.useMemo(
+    () => chat.participants.find((participant) => participant.is_me)?.user_id ?? null,
+    [chat.participants],
+  );
+  const muted = chat.myState?.muted ?? false;
 
   // ----- bootstrap: load last conversation, then resolve initial open -----
   // Runs once (uncontrolled only). Waits for the conversation list, loads the
@@ -161,14 +172,29 @@ export function AgentWidget({
       // first of them, then mark everything seen.
       if (messages.length > seenCountRef.current) {
         const firstUnread = messages[seenCountRef.current];
-        setAnchorId(firstUnread && isUnreadable(firstUnread) ? firstUnread.id : null);
+        setAnchorId(firstUnread && isUnreadable(firstUnread, myUserId) ? firstUnread.id : null);
       }
       seenCountRef.current = messages.length;
     }
   }, [open, messages]);
 
-  const unreadCount =
-    open || !baselined ? 0 : messages.slice(seenCountRef.current).filter(isUnreadable).length;
+  const unreadMessages =
+    open || !baselined || muted
+      ? []
+      : messages.slice(seenCountRef.current).filter((message) => isUnreadable(message, myUserId));
+  const unreadCount = unreadMessages.length;
+  const lastUnread = unreadMessages[unreadMessages.length - 1] ?? null;
+  // A short preview of the newest unread message for the chip above the launcher
+  // (§7): the agent's reply, or "Name: …" for another person in a public chat.
+  const unreadSummary = lastUnread
+    ? `${lastUnread.role === "assistant" ? "" : lastUnread.sender?.name ? `${lastUnread.sender.name}: ` : ""}${(
+        lastUnread.content ?? ""
+      )
+        .replace(/\s+/g, " ")
+        .trim()}`
+        .trim()
+        .slice(0, 80)
+    : null;
 
   // ----- live "what's it doing" status while closed -----
   const workLabel = React.useMemo(() => {
@@ -276,6 +302,20 @@ export function AgentWidget({
                 <StatusChip key={workLabel} tone="muted">
                   {workLabel}
                 </StatusChip>
+              ) : unreadSummary ? (
+                <motion.button
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  className="flex max-w-60 items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1 text-left font-medium text-secondary-foreground text-xs shadow-sm"
+                  exit={{ opacity: 0, y: 6, scale: 0.9 }}
+                  initial={{ opacity: 0, y: 6, scale: 0.9 }}
+                  key="summary"
+                  layout
+                  onClick={() => setOpen(true)}
+                  transition={{ duration: 0.18 }}
+                  type="button"
+                >
+                  <span className="truncate">{unreadSummary}</span>
+                </motion.button>
               ) : null}
             </AnimatePresence>
 

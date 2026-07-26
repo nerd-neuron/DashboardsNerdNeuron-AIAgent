@@ -3,7 +3,11 @@
 import { cn } from "@cntyclub/ui-react";
 import * as React from "react";
 
-export type ChatScrollerProps = React.ComponentProps<"div">;
+export type ChatScrollerProps = React.ComponentProps<"div"> & {
+  /** Fires whenever the viewport is at (or very near) the bottom — used to mark
+   *  the conversation read once the reader has actually caught up (design §7). */
+  onReachBottom?: () => void;
+};
 
 /**
  * Scrollable message viewport that stays pinned to the bottom while content
@@ -18,7 +22,7 @@ export type ChatScrollerProps = React.ComponentProps<"div">;
  * at the true bottom and the pin holds for the whole stream. The user can still
  * scroll up to read history (that unpins), and scrolling back down re-pins.
  */
-export function ChatScroller({ children, className, ...props }: ChatScrollerProps) {
+export function ChatScroller({ children, className, onReachBottom, ...props }: ChatScrollerProps) {
   const viewportRef = React.useRef<HTMLDivElement>(null);
   const pinnedRef = React.useRef(true);
 
@@ -26,8 +30,12 @@ export function ChatScroller({ children, className, ...props }: ChatScrollerProp
     const viewport = viewportRef.current;
     if (!viewport) return;
     const distanceFromBottom = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight;
-    pinnedRef.current = distanceFromBottom < 64;
-  }, []);
+    const atBottom = distanceFromBottom < 64;
+    pinnedRef.current = atBottom;
+    // Reaching the bottom (by user scroll or the pinned auto-scroll on new
+    // content, which also emits a scroll event here) means the reader caught up.
+    if (atBottom) onReachBottom?.();
+  }, [onReachBottom]);
 
   // Runs after every commit (no dep array): the panel re-renders on each
   // streamed delta, so this keeps the viewport glued to the bottom while pinned.

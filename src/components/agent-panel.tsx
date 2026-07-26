@@ -22,6 +22,8 @@ import {
   TooltipTrigger,
 } from "@cntyclub/ui-react";
 import {
+  BellIcon,
+  BellOffIcon,
   ChevronsRightIcon,
   CornerUpLeftIcon,
   FolderIcon,
@@ -238,6 +240,26 @@ export function AgentPanel({
     return [agent, ...people];
   }, [agentName, chat.participants, config.collaboration?.agentHandle, isPublic]);
 
+  // ----- read-on-scroll (§7): mark read only once the reader reaches the bottom -----
+  const lastSeq = React.useMemo(() => {
+    for (let i = chat.messages.length - 1; i >= 0; i -= 1) {
+      const seq = chat.messages[i].seq;
+      if (typeof seq === "number") return seq;
+    }
+    return 0;
+  }, [chat.messages]);
+  const lastMarkedRef = React.useRef(0);
+  // A fresh transcript (open/switch/new chat) resets the high-water mark.
+  React.useEffect(() => {
+    lastMarkedRef.current = 0;
+  }, [chat.conversationEpoch]);
+  const handleReachBottom = React.useCallback(() => {
+    if (lastSeq > lastMarkedRef.current) {
+      lastMarkedRef.current = lastSeq;
+      chat.markRead(lastSeq);
+    }
+  }, [chat, lastSeq]);
+
   // Mirror the draft to the backend too (debounced) so it can follow the user
   // across devices. No-op until the collab backend is live (saveDraft is gated);
   // local persistence above is what survives reload/reopen in the meantime.
@@ -408,6 +430,24 @@ export function AgentPanel({
           </Tooltip>
         ) : null}
 
+        {chat.conversationId ? (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  aria-label={chat.myState?.muted ? "Unmute conversation" : "Mute conversation"}
+                  onClick={() => void chat.setMuted(!chat.myState?.muted)}
+                  size="icon-sm"
+                  variant="ghost"
+                >
+                  {chat.myState?.muted ? <BellOffIcon /> : <BellIcon />}
+                </Button>
+              }
+            />
+            <TooltipContent>{chat.myState?.muted ? "Muted" : "Mute"}</TooltipContent>
+          </Tooltip>
+        ) : null}
+
         <Tooltip>
           <TooltipTrigger
             render={
@@ -565,7 +605,10 @@ export function AgentPanel({
         </div>
       ) : (
         <Chat>
-          <ChatScroller className={cn(agentMode && "mx-auto w-full max-w-3xl")}>
+          <ChatScroller
+            className={cn(agentMode && "mx-auto w-full max-w-3xl")}
+            onReachBottom={handleReachBottom}
+          >
             {chat.messages.length === 0 && !chat.sending ? (
               <ChatEmptyState>
                 <ChatEmptyStateIcon />

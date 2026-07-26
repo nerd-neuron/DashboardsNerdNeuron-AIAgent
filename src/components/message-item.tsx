@@ -20,6 +20,7 @@ import { messageClock } from "../message-time";
 import type { AgentMessage, ParticipantRole } from "../types";
 import { useSmoothText } from "../use-smooth-text";
 import { AgentImageLightbox } from "./agent-image-lightbox";
+import { ConfirmDialog } from "./confirm-dialog";
 import { CopyButton } from "./copy-button";
 
 const isImageAttachment = (format: string) => IMAGE_ACCEPT.includes(`.${format.toLowerCase()}`);
@@ -78,10 +79,10 @@ function ReplyChip({
 }) {
   const clickable = Boolean(onJumpTo) && !reference.deleted;
   return (
-    <div className={cn("flex", align === "end" && "justify-end")}>
+    <div className={cn("flex min-w-0", align === "end" && "justify-end")}>
       <button
         className={cn(
-          "mb-1 flex max-w-full items-center gap-1.5 rounded-md border-primary/40 border-l-2 bg-muted/40 py-0.5 pr-2 pl-1.5 text-left text-muted-foreground text-xs",
+          "mb-1 flex min-w-0 max-w-full items-center gap-1.5 rounded-md border-primary/40 border-l-2 bg-muted/40 py-0.5 pr-2 pl-1.5 text-left text-muted-foreground text-xs",
           clickable && "cursor-pointer hover:bg-muted/70",
         )}
         disabled={!clickable}
@@ -92,10 +93,12 @@ function ReplyChip({
         {reference.deleted ? (
           <span className="italic">deleted message</span>
         ) : (
-          <>
-            <span className="shrink-0 font-medium text-foreground/80">{reference.authorName}</span>
-            <span className="min-w-0 truncate">{reference.snippet}</span>
-          </>
+          // One truncating line — the whole reference (name + snippet) shrinks and
+          // ellipsizes together, so a reply never overflows a narrow panel (§5).
+          <span className="min-w-0 truncate">
+            <span className="font-medium text-foreground/80">{reference.authorName}</span>
+            {reference.snippet ? <span> {reference.snippet}</span> : null}
+          </span>
         )}
       </button>
     </div>
@@ -181,21 +184,21 @@ function MessageActions({
         </Tooltip>
       ) : null}
       {onDelete ? (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <button
-                aria-label="Delete"
-                className="rounded p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                onClick={onDelete}
-                type="button"
-              >
-                <Trash2Icon className="size-3.5" />
-              </button>
-            }
-          />
-          <TooltipContent>Delete</TooltipContent>
-        </Tooltip>
+        <ConfirmDialog
+          confirmLabel="Delete"
+          description="This message will be removed for everyone in the conversation."
+          onConfirm={onDelete}
+          title="Delete message?"
+          trigger={
+            <button
+              aria-label="Delete"
+              className="rounded p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+              type="button"
+            >
+              <Trash2Icon className="size-3.5" />
+            </button>
+          }
+        />
       ) : null}
       {text ? <CopyButton text={text} /> : null}
     </div>
@@ -258,10 +261,6 @@ export function MessageItem({
     if (trimmed && trimmed !== message.content) onEdit?.(message, trimmed);
     setEditing(false);
   }, [editText, message, onEdit]);
-  const confirmDelete = React.useCallback(() => {
-    if (typeof window !== "undefined" && !window.confirm("Delete this message?")) return;
-    onDelete?.(message);
-  }, [message, onDelete]);
 
   // Tombstone — keep a placeholder so replies/threads referencing it still read
   // sensibly and it doesn't just vanish (design §2/§15).
@@ -390,7 +389,7 @@ export function MessageItem({
               align="end"
               message={message}
               onCopyLink={onCopyLink}
-              onDelete={onDelete ? confirmDelete : undefined}
+              onDelete={onDelete ? () => onDelete(message) : undefined}
               onEdit={onEdit ? startEdit : undefined}
               onReply={onReply}
               text={message.content ?? undefined}

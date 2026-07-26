@@ -110,11 +110,11 @@ export function SearchView({ onBack, onOpen, onSearch }: SearchViewProps) {
           <ArrowLeftIcon />
         </Button>
         <div className="relative flex-1">
-          <SearchIcon className="-translate-y-1/2 absolute top-1/2 left-2.5 size-4 text-muted-foreground" />
+          <SearchIcon className="-translate-y-1/2 pointer-events-none absolute top-1/2 left-2 size-4 text-muted-foreground" />
           {/* eslint-disable-next-line jsx-a11y/no-autofocus */}
           <Input
             autoFocus
-            className="pl-8"
+            className="pl-7"
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Search conversations and messages…"
             value={query}

@@ -3,6 +3,7 @@
 import {
   AvatarGroup,
   Button,
+  Calendar,
   Chat,
   ChatEmptyState,
   ChatEmptyStateDescription,
@@ -18,7 +19,9 @@ import {
   cn,
   ContextMeter,
   Markdown,
-  Skeleton,
+  Popover,
+  PopoverPopup,
+  PopoverTrigger,
   Spinner,
   Tooltip,
   TooltipContent,
@@ -55,7 +58,9 @@ import { useComposerDraft } from "../use-composer-draft";
 import type { AgentConfig, AgentMessage, ConversationFile } from "../types";
 import { AgentComposer } from "./agent-composer";
 import { AgentVisibilityControl } from "./agent-visibility-control";
+import { BootLoader } from "./boot-loader";
 import { ChatScroller } from "./chat-scroller";
+import { ConfirmDialog } from "./confirm-dialog";
 import { FilesTab } from "./files-tab";
 import { MessageItem, type ReplyReference } from "./message-item";
 import { SearchView } from "./search-view";
@@ -92,18 +97,6 @@ function contextMeterLabel(meter: NonNullable<AgentChatState["contextMeter"]>): 
   if (meter.state === "full") return `Context full (${pct}%) — start a new chat to continue`;
   if (meter.state === "summarizing") return `Context ${pct}% — summarizing older messages`;
   return `Context ${pct}% used`;
-}
-
-/** Placeholder bubbles shown while the widget loads its last conversation (§1). */
-function ConversationSkeleton() {
-  return (
-    <div className="flex flex-col gap-3 p-1">
-      <Skeleton className="ml-auto h-14 w-3/5 rounded-2xl" />
-      <Skeleton className="h-20 w-4/5 rounded-2xl" />
-      <Skeleton className="ml-auto h-12 w-1/2 rounded-2xl" />
-      <Skeleton className="h-16 w-3/4 rounded-2xl" />
-    </div>
-  );
 }
 
 /**
@@ -318,6 +311,23 @@ export function AgentPanel({
     }
   }, [chat, lastSeq]);
 
+  // Land on a linked message (deep link / search result) once its transcript is
+  // loaded: scroll to it and flash it, exactly like clicking a reply (§12/§13).
+  const { consumeJump, pendingJump } = chat;
+  React.useEffect(() => {
+    if (!pendingJump) return;
+    const target = chat.messages.find(
+      (message) =>
+        (pendingJump.id != null && message.id === pendingJump.id) ||
+        (pendingJump.seq != null && message.seq === pendingJump.seq),
+    );
+    if (!target) return; // not in the loaded page yet — leave it pending
+    const id = target.id;
+    const handle = window.setTimeout(() => jumpToMessage(id), 60);
+    consumeJump();
+    return () => window.clearTimeout(handle);
+  }, [pendingJump, chat.messages, jumpToMessage, consumeJump]);
+
   // ----- edit / delete own messages, within the edit window (§15) -----
   const myUserId = React.useMemo(
     () => chat.participants.find((participant) => participant.is_me)?.user_id ?? null,
@@ -433,7 +443,10 @@ export function AgentPanel({
   // them whenever we're busy and the reply hasn't started yet.
   const lastMessage = chat.messages[chat.messages.length - 1];
   const replyStreaming = lastMessage?.role === "assistant" && Boolean(lastMessage.content);
-  const showThinking = busy && !replyStreaming;
+  // In a public chat the agent only answers when addressed, so a human-to-human
+  // message must not flash "Thinking…" (design §5/§7); `expectingReply` is false
+  // for those sends. Private chats always expect a reply.
+  const showThinking = busy && !replyStreaming && chat.expectingReply;
 
   return (
     <div
@@ -639,8 +652,8 @@ export function AgentPanel({
       {view === "search" ? (
         <SearchView
           onBack={() => setView("chat")}
-          onOpen={(id) => {
-            void chat.openConversation(id).then(() => setView("chat"));
+          onOpen={(id, seq) => {
+            void chat.openConversation(id, { jumpToSeq: seq }).then(() => setView("chat"));
           }}
           onSearch={chat.search}
         />
@@ -693,15 +706,22 @@ export function AgentPanel({
                     {new Date(conversation.updated_at).toLocaleString()}
                   </span>
                 </button>
-                <Button
-                  aria-label="Delete conversation"
-                  className="opacity-0 transition-opacity group-hover:opacity-100"
-                  onClick={() => void chat.deleteConversation(conversation.id)}
-                  size="icon-xs"
-                  variant="destructive-ghost"
-                >
-                  <Trash2Icon />
-                </Button>
+                <ConfirmDialog
+                  confirmLabel="Delete"
+                  description="This removes the conversation from your history and can't be undone."
+                  onConfirm={() => void chat.deleteConversation(conversation.id)}
+                  title="Delete conversation?"
+                  trigger={
+                    <Button
+                      aria-label="Delete conversation"
+                      className="opacity-0 transition-opacity group-hover:opacity-100"
+                      size="icon-xs"
+                      variant="destructive-ghost"
+                    >
+                      <Trash2Icon />
+                    </Button>
+                  }
+                />
               </div>
             ))
           )}
@@ -713,8 +733,8 @@ export function AgentPanel({
             onReachBottom={handleReachBottom}
             onReachTop={chat.loadOlder}
           >
-            {booting && chat.messages.length === 0 ? (
-              <ConversationSkeleton />
+            {booting ? (
+              <BootLoader />
             ) : chat.messages.length === 0 && !chat.sending ? (
               <ChatEmptyState>
                 <ChatEmptyStateIcon />
@@ -818,9 +838,23 @@ export function AgentPanel({
                       </motion.div>
                     </React.Fragment>
                   );
+                  // Days that actually have messages — the only ones selectable in
+                  // the date picker (§15). Picking one scrolls to that day's group.
+                  const daySet = new Set(sections.map((section) => section.key));
+                  const jumpToDay = (date: Date) => {
+                    const key = `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+                    if (typeof document === "undefined") return;
+                    const el = document.querySelector(`[data-day-key="${cssEscape(key)}"]`) as HTMLElement | null;
+                    el?.scrollIntoView({ behavior: "smooth", block: "start" });
+                  };
                   return sections.map((section) => (
-                    <section className="flex flex-col gap-3" key={`day-${section.key}`}>
-                      <DateDivider label={section.label} />
+                    <section className="flex flex-col gap-3" data-day-key={section.key} key={`day-${section.key}`}>
+                      <DateDivider
+                        daySet={daySet}
+                        label={section.label}
+                        monthDate={section.items[0]?.at ? new Date(section.items[0].at) : undefined}
+                        onPickDay={jumpToDay}
+                      />
                       {section.items.map(renderItem)}
                     </section>
                   ));
@@ -921,12 +955,47 @@ export function AgentPanel({
  * pinned. The centered pill is a translucent, blurred island the messages pass
  * behind; `pointer-events-none` lets clicks reach the bubbles underneath.
  */
-function DateDivider({ label }: { label: string }) {
+function DateDivider({
+  daySet,
+  label,
+  monthDate,
+  onPickDay,
+}: {
+  daySet: Set<string>;
+  label: string;
+  monthDate?: Date;
+  onPickDay: (date: Date) => void;
+}) {
+  const [open, setOpen] = React.useState(false);
   return (
     <div className="pointer-events-none sticky top-0 z-10 flex justify-center pt-0.5 pb-1">
-      <span className="rounded-full border border-border/50 bg-background/85 px-2.5 py-0.5 font-medium text-[11px] text-muted-foreground shadow-sm backdrop-blur-sm">
-        {label}
-      </span>
+      <Popover onOpenChange={setOpen} open={open}>
+        <PopoverTrigger
+          render={
+            <button
+              // The sticky band ignores pointer events so clicks reach the
+              // bubbles; the pill itself re-enables them to open the date picker.
+              className="pointer-events-auto cursor-pointer rounded-full border border-border/50 bg-background/85 px-2.5 py-0.5 font-medium text-[11px] text-muted-foreground shadow-sm backdrop-blur-sm transition-colors hover:text-foreground"
+              type="button"
+            >
+              {label}
+            </button>
+          }
+        />
+        <PopoverPopup className="w-auto p-0">
+          <Calendar
+            defaultMonth={monthDate}
+            // Only days with messages are selectable; picking one jumps there (§15).
+            disabled={(date: Date) => !daySet.has(`${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`)}
+            mode="single"
+            onSelect={(date: Date | undefined) => {
+              if (!date) return;
+              onPickDay(date);
+              setOpen(false);
+            }}
+          />
+        </PopoverPopup>
+      </Popover>
     </div>
   );
 }

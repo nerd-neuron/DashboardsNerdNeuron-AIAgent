@@ -303,6 +303,7 @@ export class AgentApiClient {
       last_seq: number;
       can_toggle_visibility: boolean;
       can_go_private: boolean;
+      scope_event_id?: string | null;
     };
     messages: AgentMessage[];
     has_more?: boolean;
@@ -313,6 +314,8 @@ export class AgentApiClient {
     my_state?: ConversationMyState;
     /** Rolling summary of everything so far — a newcomer's catch-up (design §2). */
     catch_up_summary?: string | null;
+    /** Events the caller worked on here (inferred from tool calls) — host scoping (§1). */
+    inferred_event_ids?: string[];
     pending_approvals: PendingApproval[];
   }> {
     const qs = new URLSearchParams();

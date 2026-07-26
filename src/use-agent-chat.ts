@@ -15,6 +15,7 @@ import type {
   ConversationMyState,
   ConversationParticipant,
   CollabConversationSummary,
+  MessageSender,
   PendingApproval,
   SearchResult,
   SendOptions,
@@ -87,9 +88,14 @@ export interface CurrentConversation {
   is_creator: boolean;
   can_toggle_visibility: boolean;
   can_go_private: boolean;
+  /** For event-scoped (host) public conversations: the event whose organizers can see it. */
+  scope_event_id?: string | null;
+  /** Events the caller worked on in this conversation (inferred from tool calls) — used to
+   *  preselect / fix the event when making a host conversation public (design §1). */
+  inferred_event_ids?: string[];
 }
 
-function buildOptimisticUserMessage(text: string, files?: File[]): AgentMessage {
+function buildOptimisticUserMessage(text: string, files?: File[], sender?: MessageSender): AgentMessage {
   optimisticCounter += 1;
   const attachments = (files ?? []).map((file, index) => ({
     id: `${OPTIMISTIC_ID_PREFIX}att-${optimisticCounter}-${index}`,
@@ -102,6 +108,9 @@ function buildOptimisticUserMessage(text: string, files?: File[]): AgentMessage 
     role: "user",
     content: text,
     created_at: new Date().toISOString(),
+    // Stamp the author immediately so a public bubble shows my name/avatar the
+    // moment it appears, instead of popping in when the server echo arrives (§5).
+    ...(sender ? { sender } : {}),
     ...(attachments.length ? { attachments } : {}),
   } as AgentMessage;
 }
@@ -109,6 +118,21 @@ function buildOptimisticUserMessage(text: string, files?: File[]): AgentMessage 
 /** True for an AbortError — the user pressed Stop, not a real failure. */
 function isAbort(err: unknown): boolean {
   return err instanceof Error && err.name === "AbortError";
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Whether a message addresses the agent by its @-handle (e.g. "@agent"). In a
+ * PUBLIC conversation the agent only answers when addressed this way (or via a
+ * reply to one of its own messages), so this gates the "Thinking…" indicator —
+ * a human-to-human message must never flash it (design §5/§7).
+ */
+function mentionsAgentHandle(text: string, handle: string): boolean {
+  if (!handle) return false;
+  return new RegExp(`(^|\\s)@${escapeRegExp(handle)}(\\b|$)`, "iu").test(text);
 }
 
 export interface AgentChatState {
@@ -143,6 +167,10 @@ export interface AgentChatState {
   hasMore: boolean;
   /** A previous page of messages is currently loading. */
   loadingOlder: boolean;
+  /** Whether the in-flight turn will produce an agent reply (gates "Thinking…"). */
+  expectingReply: boolean;
+  /** A message to scroll to + flash once its conversation loads (deep link / search). */
+  pendingJump: { seq?: number | null; id?: string | null } | null;
 }
 
 export interface AgentChatActions {
@@ -158,7 +186,7 @@ export interface AgentChatActions {
   transcribe: (audio: Blob) => Promise<string>;
   resolveApproval: (callId: string, approve: boolean) => Promise<void>;
   newChat: () => void;
-  openConversation: (conversationId: string) => Promise<void>;
+  openConversation: (conversationId: string, opts?: { jumpToSeq?: number | null }) => Promise<void>;
   refreshConversations: () => Promise<CollabConversationSummary[]>;
   deleteConversation: (conversationId: string) => Promise<void>;
   /** Toggle the open conversation between private and public (creator only). */
@@ -182,6 +210,8 @@ export interface AgentChatActions {
   setReplyTo: (message: AgentMessage | null) => void;
   /** Mute / unmute notifications for the open conversation (design §7). */
   setMuted: (muted: boolean) => Promise<void>;
+  /** Clear a pending jump once the panel has scrolled to + flashed it. */
+  consumeJump: () => void;
   clearError: () => void;
 }
 
@@ -232,6 +262,18 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
   const [oldestSeq, setOldestSeq] = React.useState<number | null>(null);
   const [loadingOlder, setLoadingOlder] = React.useState(false);
   const loadingOlderRef = React.useRef(false);
+  // Whether the in-flight turn will actually get an agent reply — always true in
+  // private chats; in public only when the agent was addressed (@handle, or a
+  // reply to one of its messages). Gates the "Thinking…" indicator so human-only
+  // public messages don't flash it (design §5/§7).
+  const [expectingReply, setExpectingReply] = React.useState(true);
+  // A message to scroll to + flash once its conversation is loaded — set when
+  // opening a deep link or a search result (design §12/§13); the panel consumes it.
+  const [pendingJump, setPendingJump] = React.useState<{ seq?: number | null; id?: string | null } | null>(null);
+  // Tracks which conversation ids we've already tried to hydrate collab metadata
+  // for, so a brand-new conversation created by the first send gets its
+  // visibility state without a manual refresh — and without re-fetching in a loop.
+  const hydratedRef = React.useRef<string | null>(null);
 
   // Detect a collab-capable backend from the shape of what it returns. Sticky —
   // the backend never downgrades mid-session, so once proven we keep drafts and
@@ -473,9 +515,22 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
       if (!text.trim() && !(files && files.length)) return;
       setSending(true);
       setError(null);
+      // In a public chat the agent only replies when addressed; gate the
+      // "Thinking…" indicator on that so a human-to-human message doesn't flash
+      // it (design §5/§7). Private chats always expect a reply.
+      const publicConvo = currentConversation?.visibility === "public";
+      const agentHandle = configRef.current.collaboration?.agentHandle ?? "agent";
+      setExpectingReply(
+        !publicConvo || mentionsAgentHandle(text, agentHandle) || replyingTo?.role === "assistant",
+      );
       // Show the user's message immediately (then the typing indicator), rather
-      // than waiting for the whole tool loop to finish before it appears.
-      const optimistic = buildOptimisticUserMessage(text, files);
+      // than waiting for the whole tool loop to finish before it appears. Stamp
+      // my identity so a public bubble shows my name/avatar right away (§5).
+      const me = participants.find((participant) => participant.is_me);
+      const sender: MessageSender | undefined = me
+        ? { avatar_url: me.avatar_url ?? null, id: me.user_id, name: me.name }
+        : undefined;
+      const optimistic = buildOptimisticUserMessage(text, files, sender);
       setMessages((current) => [...current, optimistic]);
       // One key for this send: if the stream drops and we fall back to the plain
       // POST (or the user retries), the server dedupes instead of double-posting.
@@ -536,8 +591,10 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
       applyResponse,
       client,
       conversationId,
+      currentConversation,
       handleFailure,
       handleStreamEvent,
+      participants,
       replyingTo,
       sending,
       streamingEnabled,
@@ -566,6 +623,8 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
       if (resolvingApprovalId) return;
       setResolvingApprovalId(callId);
       setError(null);
+      // Approving a write resumes the agent's turn — a reply is coming.
+      setExpectingReply(true);
       try {
         if (streamingEnabled) {
           const ctx = { streamingId: null as string | null };
@@ -619,25 +678,30 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
   }, [client, handleFailure]);
 
   const openConversation = React.useCallback(
-    async (id: string) => {
+    async (id: string, opts?: { jumpToSeq?: number | null }) => {
       setError(null);
       try {
         const payload = await client.getConversation(id);
         setConversationId(id);
+        // We just loaded this conversation's collab metadata, so the hydrate
+        // effect below must not re-fetch it.
+        hydratedRef.current = id;
         setMessages(payload.messages ?? []);
         setPendingApprovals(payload.pending_approvals ?? []);
         const convo = payload.conversation;
         setCurrentConversation(
           convo
             ? {
+                can_go_private: convo.can_go_private,
+                can_toggle_visibility: convo.can_toggle_visibility,
                 id: convo.id,
+                inferred_event_ids: payload.inferred_event_ids ?? undefined,
+                is_creator: convo.is_creator,
+                last_seq: convo.last_seq,
+                scope_event_id: convo.scope_event_id ?? null,
+                scope_type: convo.scope_type,
                 title: convo.title,
                 visibility: convo.visibility,
-                scope_type: convo.scope_type,
-                last_seq: convo.last_seq,
-                is_creator: convo.is_creator,
-                can_toggle_visibility: convo.can_toggle_visibility,
-                can_go_private: convo.can_go_private,
               }
             : null,
         );
@@ -648,6 +712,9 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
         setTypingUsers({});
         setHasMore(Boolean(payload.has_more));
         setOldestSeq(payload.oldest_seq ?? null);
+        // A deep link / search result asks to land on a specific message; the
+        // panel scrolls + flashes it once the transcript is in place (§12/§13).
+        setPendingJump(opts?.jumpToSeq != null ? { seq: opts.jumpToSeq } : null);
         setConversationEpoch((e) => e + 1);
       } catch (err) {
         // The cached/last conversation may have been deleted, or access revoked
@@ -662,6 +729,54 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
     },
     [client, handleFailure, newChat],
   );
+
+  // Populate collab metadata (visibility, participants, my_state, meter) for a
+  // conversation WITHOUT replacing the transcript — used right after the first
+  // send creates a conversation, so the make-public control appears immediately
+  // instead of only after a manual refresh (design §1). No-op on a pre-collab
+  // backend (which returns no `conversation` block).
+  const hydrateCurrentConversation = React.useCallback(
+    async (id: string) => {
+      try {
+        const payload = await client.getConversation(id);
+        const convo = payload.conversation;
+        if (convo) {
+          setCurrentConversation({
+            can_go_private: convo.can_go_private,
+            can_toggle_visibility: convo.can_toggle_visibility,
+            id: convo.id,
+            inferred_event_ids: payload.inferred_event_ids ?? undefined,
+            is_creator: convo.is_creator,
+            last_seq: convo.last_seq,
+            scope_event_id: convo.scope_event_id ?? null,
+            scope_type: convo.scope_type,
+            title: convo.title,
+            visibility: convo.visibility,
+          });
+        }
+        setParticipants(payload.participants ?? []);
+        setMyState(payload.my_state ?? null);
+        setContextMeter((current) => payload.context_meter ?? current);
+        setCatchUpSummary((current) => payload.catch_up_summary ?? current);
+      } catch {
+        /* best-effort — a pre-collab backend returns no conversation block */
+      }
+    },
+    [client],
+  );
+
+  // A send that creates a brand-new conversation surfaces its id but no collab
+  // metadata (openConversation is what normally loads it). Hydrate once per id so
+  // the visibility control appears without a manual page refresh (design §1).
+  React.useEffect(() => {
+    if (!conversationId) return;
+    if (currentConversation?.id === conversationId) return;
+    if (hydratedRef.current === conversationId) return;
+    hydratedRef.current = conversationId;
+    void hydrateCurrentConversation(conversationId);
+  }, [conversationId, currentConversation, hydrateCurrentConversation]);
+
+  const consumeJump = React.useCallback(() => setPendingJump(null), []);
 
   const loadOlder = React.useCallback(async () => {
     if (!conversationId || !hasMore || oldestSeq == null || loadingOlderRef.current) return;
@@ -864,12 +979,14 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
     contextMeter,
     conversationId,
     conversationEpoch,
+    consumeJump,
     conversations,
     currentConversation,
     deleteConversation,
     deleteMessage,
     editMessage,
     error,
+    expectingReply,
     hasMore,
     listFiles,
     loadOlder,
@@ -881,6 +998,7 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
     openConversation,
     participants,
     pendingApprovals,
+    pendingJump,
     realtimeStatus,
     refreshConversations,
     replyingTo,

@@ -458,6 +458,13 @@ export interface AgentConfig {
      * "team" scope (a sponsor's team is resolved from the user).
      */
     getEventId?: () => string | null | undefined;
+    /**
+     * List the events the caller can scope a public conversation to (host only).
+     * Used to offer an event picker when the conversation's event can't be
+     * inferred and the host organizes more than one. Wire to the host
+     * "my events" API (`GET /organizer/events/`). Omit for sponsor (team) scope.
+     */
+    listEvents?: () => Promise<{ id: string; title: string }[]>;
   };
   /**
    * Realtime updates over WebSocket for public conversations. Default: enabled.

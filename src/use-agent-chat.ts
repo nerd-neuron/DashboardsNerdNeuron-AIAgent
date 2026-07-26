@@ -106,6 +106,11 @@ function buildOptimisticUserMessage(text: string, files?: File[]): AgentMessage 
   } as AgentMessage;
 }
 
+/** True for an AbortError — the user pressed Stop, not a real failure. */
+function isAbort(err: unknown): boolean {
+  return err instanceof Error && err.name === "AbortError";
+}
+
 export interface AgentChatState {
   agentInfo: AgentPublicConfig | null;
   conversationId: string | null;
@@ -136,6 +141,12 @@ export interface AgentChatState {
 
 export interface AgentChatActions {
   send: (text: string, files?: File[], options?: { mentionUserIds?: string[] }) => Promise<void>;
+  /** Abort the in-flight reply (Stop button, design §8/§10). */
+  stop: () => void;
+  /** Edit one of the caller's own messages (design §15). */
+  editMessage: (messageId: string, content: string) => Promise<void>;
+  /** Tombstone one of the caller's own messages (design §15). */
+  deleteMessage: (messageId: string) => Promise<void>;
   transcribe: (audio: Blob) => Promise<string>;
   resolveApproval: (callId: string, approve: boolean) => Promise<void>;
   newChat: () => void;
@@ -203,6 +214,8 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
   // The message the composer is currently replying to (design §5); threads the
   // next send onto its thread and clears once sent.
   const [replyingTo, setReplyingTo] = React.useState<AgentMessage | null>(null);
+  // In-flight send's aborter, for the Stop button (design §8/§10).
+  const abortRef = React.useRef<AbortController | null>(null);
 
   // Detect a collab-capable backend from the shape of what it returns. Sticky —
   // the backend never downgrades mid-session, so once proven we keep drafts and
@@ -462,6 +475,8 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
         ...(reply ? { replyToId: reply.id, threadRootId: reply.thread_root_id ?? reply.id } : {}),
         ...(sendOpts?.mentionUserIds?.length ? { mentionUserIds: sendOpts.mentionUserIds } : {}),
       };
+      const controller = new AbortController();
+      abortRef.current = controller;
       try {
         if (streamingEnabled) {
           const ctx = { streamingId: null as string | null };
@@ -475,11 +490,12 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
                 started = true;
                 handleStreamEvent(event, ctx);
               },
-              undefined,
+              controller.signal,
               options,
             );
             return;
           } catch (err) {
+            if (isAbort(err)) return; // user pressed Stop — the partial reply stays
             // Mid-stream failure: surface it. Failure to start: fall back below.
             if (started) throw err;
           }
@@ -487,8 +503,9 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
         const response = await client.sendMessage(text, conversationId, files, options);
         applyResponse(response);
       } catch (err) {
-        handleFailure(err);
+        if (!isAbort(err)) handleFailure(err);
       } finally {
+        abortRef.current = null;
         setSending(false);
       }
     },
@@ -715,6 +732,50 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
     [client, handleFailure],
   );
 
+  const stop = React.useCallback(() => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setSending(false);
+  }, []);
+
+  const editMessage = React.useCallback(
+    async (messageId: string, content: string) => {
+      if (!conversationId || !content.trim()) return;
+      try {
+        const res = await client.editMessage(conversationId, messageId, content.trim());
+        const updated = res.message_data;
+        setMessages((current) =>
+          current.map((m) =>
+            m.id === messageId
+              ? updated
+                ? { ...updated, client_key: m.client_key ?? m.id }
+                : { ...m, content: content.trim(), edited: true }
+              : m,
+          ),
+        );
+      } catch (err) {
+        handleFailure(err);
+      }
+    },
+    [client, conversationId, handleFailure],
+  );
+
+  const deleteMessage = React.useCallback(
+    async (messageId: string) => {
+      if (!conversationId) return;
+      // Optimistic tombstone — the real one broadcasts back over the socket.
+      setMessages((current) =>
+        current.map((m) => (m.id === messageId ? { ...m, content: "", deleted: true } : m)),
+      );
+      try {
+        await client.deleteMessage(conversationId, messageId);
+      } catch (err) {
+        handleFailure(err);
+      }
+    },
+    [client, conversationId, handleFailure],
+  );
+
   const setMuted = React.useCallback(
     async (muted: boolean) => {
       if (!conversationId) return;
@@ -743,6 +804,8 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
     conversations,
     currentConversation,
     deleteConversation,
+    deleteMessage,
+    editMessage,
     error,
     listFiles,
     markRead,
@@ -764,6 +827,7 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
     setMuted,
     setReplyTo,
     setVisibility,
+    stop,
     summarize,
     transcribe,
     typingUsers,

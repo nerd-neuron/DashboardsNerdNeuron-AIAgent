@@ -56,6 +56,9 @@ import { ThinkingIndicator } from "./thinking-indicator";
 import { ToolActivityGroup } from "./tool-activity-group";
 import { ToolApprovalCard } from "./tool-approval-card";
 
+/** How long after posting a message its author can still edit / delete it (§15). */
+const EDIT_WINDOW_MS = 5 * 60 * 1000;
+
 /** CSS.escape with a safe fallback for older engines / SSR. */
 function cssEscape(value: string): string {
   if (typeof CSS !== "undefined" && typeof CSS.escape === "function") return CSS.escape(value);
@@ -277,6 +280,30 @@ export function AgentPanel({
     }
   }, [chat, lastSeq]);
 
+  // ----- edit / delete own messages, within the edit window (§15) -----
+  const myUserId = React.useMemo(
+    () => chat.participants.find((participant) => participant.is_me)?.user_id ?? null,
+    [chat.participants],
+  );
+  const canModifyMessage = React.useCallback(
+    (message: AgentMessage): boolean =>
+      isPublic &&
+      !message.deleted &&
+      message.role === "user" &&
+      !!myUserId &&
+      message.sender?.id === myUserId &&
+      Date.now() - new Date(message.created_at).getTime() < EDIT_WINDOW_MS,
+    [isPublic, myUserId],
+  );
+  const handleEditMessage = React.useCallback(
+    (message: AgentMessage, content: string) => void chat.editMessage(message.id, content),
+    [chat],
+  );
+  const handleDeleteMessage = React.useCallback(
+    (message: AgentMessage) => void chat.deleteMessage(message.id),
+    [chat],
+  );
+
   // Mirror the draft to the backend too (debounced) so it can follow the user
   // across devices. No-op until the collab backend is live (saveDraft is gated);
   // local persistence above is what survives reload/reopen in the meantime.
@@ -360,6 +387,9 @@ export function AgentPanel({
   }, [chat]);
 
   const busy = chat.sending || chat.resolvingApprovalId !== null;
+  // While the backend folds history into a summary, sending is blocked (typing
+  // stays allowed) and the meter can't re-trigger it (design §11).
+  const summarizing = chat.contextMeter?.state === "summarizing";
   // While streaming, once the assistant's text bubble has started filling in we
   // hide the "Thinking…" dots (they'd otherwise sit under the live reply). Show
   // them whenever we're busy and the reply hasn't started yet.
@@ -429,7 +459,9 @@ export function AgentPanel({
               render={
                 <button
                   aria-label={contextMeterLabel(chat.contextMeter)}
-                  className="mr-0.5 inline-flex cursor-default items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="mr-0.5 inline-flex cursor-pointer items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default"
+                  disabled={summarizing}
+                  onClick={() => void chat.summarize()}
                   type="button"
                 >
                   <ContextMeter
@@ -443,7 +475,10 @@ export function AgentPanel({
                 </button>
               }
             />
-            <TooltipContent>{contextMeterLabel(chat.contextMeter)}</TooltipContent>
+            <TooltipContent>
+              {contextMeterLabel(chat.contextMeter)}
+              {summarizing ? "" : " · Click to summarize now"}
+            </TooltipContent>
           </Tooltip>
         ) : null}
 
@@ -693,6 +728,8 @@ export function AgentPanel({
                             animate={item.key === liveAssistantKey}
                             message={item.message}
                             onCopyLink={isPublic ? copyMessageLink : undefined}
+                            onDelete={canModifyMessage(item.message) ? handleDeleteMessage : undefined}
+                            onEdit={canModifyMessage(item.message) ? handleEditMessage : undefined}
                             onJumpTo={isPublic ? jumpToMessage : undefined}
                             onReply={isPublic ? chat.setReplyTo : undefined}
                             replyTo={isPublic ? resolveReply(item.message) : null}
@@ -722,6 +759,12 @@ export function AgentPanel({
               </>
             )}
           </ChatScroller>
+
+          {summarizing ? (
+            <div className="mx-3 mb-1 rounded-lg bg-sky-500/10 px-3 py-2 text-sky-600 text-xs dark:text-sky-400">
+              Summarizing older messages to free up context — you can keep typing, sending resumes in a moment.
+            </div>
+          ) : null}
 
           {chat.error || uploadError ? (
             <div className="mx-3 mb-1 flex items-center justify-between gap-2 rounded-lg bg-destructive/10 px-3 py-2 text-destructive text-xs">
@@ -763,7 +806,7 @@ export function AgentPanel({
 
           <AgentComposer
             acceptAttribute={acceptAttribute(config, caps)}
-            busy={busy}
+            busy={busy || summarizing}
             className={cn(agentMode && "mx-auto w-full max-w-3xl")}
             disabled={chat.pendingApprovals.length > 0}
             files={files}
@@ -771,6 +814,7 @@ export function AgentPanel({
             onError={setUploadError}
             onPickFiles={uploadEnabled ? addFiles : undefined}
             onRemoveFile={removeFile}
+            onStop={chat.stop}
             onSubmit={handleSubmit}
             onTranscribe={chat.transcribe}
             onValueChange={setDraft}

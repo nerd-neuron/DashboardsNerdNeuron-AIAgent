@@ -1,7 +1,7 @@
 "use client";
 
 import { Avatar, AvatarFallback, AvatarImage, Button, cn } from "@cntyclub/ui-react";
-import { ArrowUpIcon, BotIcon, FileTextIcon, MicIcon, PaperclipIcon, XIcon } from "lucide-react";
+import { ArrowUpIcon, BotIcon, FileTextIcon, MicIcon, PaperclipIcon, SquareIcon, XIcon } from "lucide-react";
 import * as React from "react";
 
 import { formatBytes, isImageFile } from "../file-support";
@@ -22,6 +22,8 @@ export interface AgentComposerProps {
   onValueChange: (value: string) => void;
   /** Submit the trimmed text, the ids of any @-mentioned users, plus staged files. */
   onSubmit: (text: string, mentionUserIds: string[]) => void;
+  /** Abort the in-flight reply. When provided, a Stop button replaces Send while busy. */
+  onStop?: () => void;
   /** Hard-disable the input entirely (e.g. a pending approval must be resolved). */
   disabled?: boolean;
   /**
@@ -70,6 +72,7 @@ export function AgentComposer({
   onError,
   onPickFiles,
   onRemoveFile,
+  onStop,
   onSubmit,
   onTranscribe,
   onValueChange,
@@ -391,15 +394,28 @@ export function AgentComposer({
               </Button>
             ) : null}
 
-            <Button
-              aria-label="Send message"
-              className="shrink-0 rounded-full before:rounded-full"
-              disabled={!canSubmit}
-              size="icon-sm"
-              type="submit"
-            >
-              <ArrowUpIcon />
-            </Button>
+            {busy && onStop ? (
+              <Button
+                aria-label="Stop"
+                className="shrink-0 rounded-full before:rounded-full"
+                onClick={onStop}
+                size="icon-sm"
+                type="button"
+                variant="destructive"
+              >
+                <SquareIcon className="fill-current" />
+              </Button>
+            ) : (
+              <Button
+                aria-label="Send message"
+                className="shrink-0 rounded-full before:rounded-full"
+                disabled={!canSubmit}
+                size="icon-sm"
+                type="submit"
+              >
+                <ArrowUpIcon />
+              </Button>
+            )}
           </div>
         )}
       </div>

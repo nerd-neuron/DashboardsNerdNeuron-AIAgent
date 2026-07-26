@@ -12,7 +12,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@cntyclub/ui-react";
-import { CornerUpLeftIcon, FileTextIcon, LinkIcon } from "lucide-react";
+import { CornerUpLeftIcon, FileTextIcon, LinkIcon, PencilIcon, Trash2Icon } from "lucide-react";
 import * as React from "react";
 
 import { IMAGE_ACCEPT } from "../file-support";
@@ -46,6 +46,10 @@ export interface MessageItemProps {
   onJumpTo?: (messageId: string) => void;
   /** Copy a deep link to this message. */
   onCopyLink?: (message: AgentMessage) => void;
+  /** Edit this message (own messages only; opens an inline editor). */
+  onEdit?: (message: AgentMessage, content: string) => void;
+  /** Delete (tombstone) this message (own messages only). */
+  onDelete?: (message: AgentMessage) => void;
 }
 
 function initials(name: string): string {
@@ -100,16 +104,20 @@ function MessageActions({
   align,
   message,
   onCopyLink,
+  onDelete,
+  onEdit,
   onReply,
   text,
 }: {
   align: "start" | "end";
   message: AgentMessage;
   onCopyLink?: (m: AgentMessage) => void;
+  onDelete?: () => void;
+  onEdit?: () => void;
   onReply?: (m: AgentMessage) => void;
   text?: string;
 }) {
-  if (!onReply && !onCopyLink && !text) return null;
+  if (!onReply && !onCopyLink && !onEdit && !onDelete && !text) return null;
   return (
     <div
       className={cn(
@@ -152,6 +160,40 @@ function MessageActions({
           <TooltipContent>Copy link</TooltipContent>
         </Tooltip>
       ) : null}
+      {onEdit ? (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <button
+                aria-label="Edit"
+                className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                onClick={onEdit}
+                type="button"
+              >
+                <PencilIcon className="size-3.5" />
+              </button>
+            }
+          />
+          <TooltipContent>Edit</TooltipContent>
+        </Tooltip>
+      ) : null}
+      {onDelete ? (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <button
+                aria-label="Delete"
+                className="rounded p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                onClick={onDelete}
+                type="button"
+              >
+                <Trash2Icon className="size-3.5" />
+              </button>
+            }
+          />
+          <TooltipContent>Delete</TooltipContent>
+        </Tooltip>
+      ) : null}
       {text ? <CopyButton text={text} /> : null}
     </div>
   );
@@ -171,6 +213,8 @@ export function MessageItem({
   animate = false,
   message,
   onCopyLink,
+  onDelete,
+  onEdit,
   onJumpTo,
   onReply,
   replyTo,
@@ -178,8 +222,23 @@ export function MessageItem({
   showIdentity = false,
 }: MessageItemProps) {
   const [lightboxSrc, setLightboxSrc] = React.useState<string | null>(null);
+  const [editing, setEditing] = React.useState(false);
+  const [editText, setEditText] = React.useState("");
   // Called unconditionally (before the role branches) to keep hook order stable.
   const displayed = useSmoothText(message.content ?? "", animate && message.role === "assistant");
+  const startEdit = React.useCallback(() => {
+    setEditText(message.content ?? "");
+    setEditing(true);
+  }, [message.content]);
+  const saveEdit = React.useCallback(() => {
+    const trimmed = editText.trim();
+    if (trimmed && trimmed !== message.content) onEdit?.(message, trimmed);
+    setEditing(false);
+  }, [editText, message, onEdit]);
+  const confirmDelete = React.useCallback(() => {
+    if (typeof window !== "undefined" && !window.confirm("Delete this message?")) return;
+    onDelete?.(message);
+  }, [message, onDelete]);
 
   // Tombstone — keep a placeholder so replies/threads referencing it still read
   // sensibly and it doesn't just vanish (design §2/§15).
@@ -243,21 +302,63 @@ export function MessageItem({
         {/* `whitespace-pre-wrap` so the user's own line breaks survive (the bubble
             otherwise collapses newlines to spaces). Trailing/leading blank lines
             are already stripped at submit via `.trim()` in the composer. */}
-        {message.content ? (
-          <ChatMessageBubble className="whitespace-pre-wrap" from="user">
-            {message.content}
-          </ChatMessageBubble>
-        ) : null}
-        {message.edited ? (
-          <div className="mt-0.5 text-right text-[10px] text-muted-foreground">edited</div>
-        ) : null}
-        <MessageActions
-          align="end"
-          message={message}
-          onCopyLink={onCopyLink}
-          onReply={onReply}
-          text={message.content ?? undefined}
-        />
+        {editing ? (
+          <div className="flex w-full flex-col gap-1.5">
+            {/* eslint-disable-next-line jsx-a11y/no-autofocus */}
+            <textarea
+              autoFocus
+              className="min-h-16 w-full resize-none rounded-lg border border-input bg-background p-2 text-sm outline-none focus:border-ring"
+              onChange={(event) => setEditText(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.shiftKey) {
+                  event.preventDefault();
+                  saveEdit();
+                }
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  setEditing(false);
+                }
+              }}
+              value={editText}
+            />
+            <div className="flex justify-end gap-1.5 text-xs">
+              <button
+                className="rounded px-2 py-1 text-muted-foreground hover:bg-muted"
+                onClick={() => setEditing(false)}
+                type="button"
+              >
+                Cancel
+              </button>
+              <button
+                className="rounded bg-primary px-2 py-1 font-medium text-primary-foreground"
+                onClick={saveEdit}
+                type="button"
+              >
+                Save
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            {message.content ? (
+              <ChatMessageBubble className="whitespace-pre-wrap" from="user">
+                {message.content}
+              </ChatMessageBubble>
+            ) : null}
+            {message.edited ? (
+              <div className="mt-0.5 text-right text-[10px] text-muted-foreground">edited</div>
+            ) : null}
+            <MessageActions
+              align="end"
+              message={message}
+              onCopyLink={onCopyLink}
+              onDelete={onDelete ? confirmDelete : undefined}
+              onEdit={onEdit ? startEdit : undefined}
+              onReply={onReply}
+              text={message.content ?? undefined}
+            />
+          </>
+        )}
         <AgentImageLightbox onClose={() => setLightboxSrc(null)} src={lightboxSrc} />
       </ChatMessage>
     );

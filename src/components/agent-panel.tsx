@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  AvatarGroup,
   Button,
   Chat,
   ChatEmptyState,
@@ -38,6 +39,7 @@ import { groupMessages } from "../message-group";
 import type { AgentChatActions, AgentChatState } from "../use-agent-chat";
 import type { AgentConfig } from "../types";
 import { AgentComposer } from "./agent-composer";
+import { AgentVisibilityControl } from "./agent-visibility-control";
 import { ChatScroller } from "./chat-scroller";
 import { MessageItem } from "./message-item";
 import { ThinkingIndicator } from "./thinking-indicator";
@@ -109,6 +111,29 @@ export function AgentPanel({
     "What can you help me with?",
     "Give me a quick summary of my data.",
   ];
+
+  // "Amir is typing…" — live presence for public conversations.
+  const typingLabel = React.useMemo(() => {
+    const names = Object.values(chat.typingUsers);
+    if (!names.length) return null;
+    if (names.length === 1) return `${names[0]} is typing…`;
+    if (names.length === 2) return `${names[0]} and ${names[1]} are typing…`;
+    return `${names.length} people are typing…`;
+  }, [chat.typingUsers]);
+
+  // Restore this user's saved draft once per (re)loaded conversation, and persist
+  // edits back (debounced) so it survives a reload / follows them across devices.
+  const draftEpochRef = React.useRef(-1);
+  React.useEffect(() => {
+    if (draftEpochRef.current === chat.conversationEpoch) return;
+    draftEpochRef.current = chat.conversationEpoch;
+    setDraft(chat.myState?.draft_text ?? "");
+  }, [chat.conversationEpoch, chat.myState?.draft_text]);
+  React.useEffect(() => {
+    if (!chat.conversationId) return;
+    const handle = setTimeout(() => chat.saveDraft(draft), 600);
+    return () => clearTimeout(handle);
+  }, [draft, chat.conversationId, chat.saveDraft]);
 
   const addFiles = React.useCallback(
     (incoming: File[]) => {
@@ -209,13 +234,35 @@ export function AgentPanel({
           <ChatHeaderAvatar />
           <ChatHeaderTitle>
             <div className="truncate font-medium text-sm">{agentName}</div>
-            {config.tagline ? (
+            {typingLabel ? (
+              <div className="truncate text-primary text-xs">{typingLabel}</div>
+            ) : config.tagline ? (
               <div className="truncate text-muted-foreground text-xs">{config.tagline}</div>
             ) : null}
           </ChatHeaderTitle>
+          {chat.participants.length > 1 ? (
+            <AvatarGroup
+              className="ml-0.5"
+              items={chat.participants.map((participant) => ({
+                alt: participant.name,
+                name: participant.name,
+                src: participant.avatar_url ?? undefined,
+              }))}
+              max={4}
+              showNameOnHover
+              size="sm"
+            />
+          ) : null}
         </div>
 
         <ChatHeaderActions>
+        {chat.currentConversation ? (
+          <AgentVisibilityControl
+            config={config}
+            conversation={chat.currentConversation}
+            onSetVisibility={chat.setVisibility}
+          />
+        ) : null}
         {chat.contextMeter && chat.contextMeter.pct > 0 ? (
           <Tooltip>
             <TooltipTrigger

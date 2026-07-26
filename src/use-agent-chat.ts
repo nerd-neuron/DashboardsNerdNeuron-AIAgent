@@ -137,6 +137,17 @@ export interface AgentChatActions {
   openConversation: (conversationId: string) => Promise<void>;
   refreshConversations: () => Promise<ConversationSummary[]>;
   deleteConversation: (conversationId: string) => Promise<void>;
+  /** Toggle the open conversation between private and public (creator only). */
+  setVisibility: (
+    visibility: "private" | "public",
+    opts?: { scopeEventId?: string },
+  ) => Promise<void>;
+  /** Mark the open conversation read up to a sequence (moves forward only). */
+  markRead: (seq: number) => void;
+  /** Persist the calling user's composer draft for the open conversation. */
+  saveDraft: (text: string) => void;
+  /** Manually fold the open conversation's history into a summary now. */
+  summarize: () => Promise<void>;
   clearError: () => void;
 }
 
@@ -552,6 +563,75 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
     [client, conversationId, handleFailure, newChat],
   );
 
+  const setVisibility = React.useCallback(
+    async (visibility: "private" | "public", opts?: { scopeEventId?: string }) => {
+      if (!conversationId) return;
+      setError(null);
+      try {
+        const scope = configRef.current.collaboration?.scope;
+        const res = (await client.setVisibility(
+          conversationId,
+          visibility,
+          visibility === "public" ? { scopeType: scope, scopeEventId: opts?.scopeEventId } : undefined,
+        )) as { status?: string; message?: string; can_go_private?: boolean };
+        if (res.status === "error") {
+          setError(res.message ?? "Could not change the conversation's visibility.");
+          return;
+        }
+        setCurrentConversation((current) =>
+          current
+            ? { ...current, visibility, can_go_private: Boolean(res.can_go_private) }
+            : current,
+        );
+        // Refresh the audience for the new visibility.
+        void client
+          .listParticipants(conversationId)
+          .then((p) => setParticipants(p.participants ?? []))
+          .catch(() => {
+            /* non-fatal */
+          });
+      } catch (err) {
+        handleFailure(err);
+      }
+    },
+    [client, conversationId, handleFailure],
+  );
+
+  const markRead = React.useCallback(
+    (seq: number) => {
+      if (!conversationId || seq <= 0) return;
+      setMyState((current) =>
+        current && seq > current.last_read_seq ? { ...current, last_read_seq: seq } : current,
+      );
+      void client.markRead(conversationId, seq).catch(() => {
+        /* best-effort */
+      });
+    },
+    [client, conversationId],
+  );
+
+  const saveDraft = React.useCallback(
+    (text: string) => {
+      if (!conversationId) return;
+      void client.saveDraft(conversationId, text).catch(() => {
+        /* best-effort */
+      });
+    },
+    [client, conversationId],
+  );
+
+  const summarize = React.useCallback(async () => {
+    if (!conversationId) return;
+    setError(null);
+    try {
+      await client.summarize(conversationId);
+      const detail = await client.getConversation(conversationId);
+      setContextMeter(detail.context_meter ?? null);
+    } catch (err) {
+      handleFailure(err);
+    }
+  }, [client, conversationId, handleFailure]);
+
   const clearError = React.useCallback(() => setError(null), []);
 
   return {
@@ -564,6 +644,7 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
     currentConversation,
     deleteConversation,
     error,
+    markRead,
     messages,
     myState,
     newChat,
@@ -574,8 +655,11 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
     refreshConversations,
     resolveApproval,
     resolvingApprovalId,
+    saveDraft,
     send,
     sending,
+    setVisibility,
+    summarize,
     transcribe,
     typingUsers,
   };

@@ -7,6 +7,10 @@ export { AgentRealtimeClient, type RealtimeStatus } from "./realtime-client";
 export { AgentComposer, type AgentComposerProps } from "./components/agent-composer";
 export { AgentImageLightbox, type AgentImageLightboxProps } from "./components/agent-image-lightbox";
 export { AgentPanel, type AgentPanelProps } from "./components/agent-panel";
+export {
+  AgentVisibilityControl,
+  type AgentVisibilityControlProps,
+} from "./components/agent-visibility-control";
 export { AgentVoiceRecorder, type AgentVoiceRecorderProps } from "./components/agent-voice-recorder";
 export { AgentWidget, type AgentWidgetProps } from "./components/agent-widget";
 export { ChatScroller, type ChatScrollerProps } from "./components/chat-scroller";

@@ -437,6 +437,13 @@ export interface AgentConfig {
     scope?: "event" | "team";
     /** The @-handle that addresses the agent in a public chat. Default "agent". */
     agentHandle?: string;
+    /**
+     * For an **event**-scoped dashboard (host), the id of the event a new public
+     * conversation should be shared with — usually the event currently in view.
+     * Required to make a conversation public when `scope` is "event"; unused for
+     * "team" scope (a sponsor's team is resolved from the user).
+     */
+    getEventId?: () => string | null | undefined;
   };
   /**
    * Realtime updates over WebSocket for public conversations. Default: enabled.

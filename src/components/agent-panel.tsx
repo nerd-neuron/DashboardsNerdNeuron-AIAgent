@@ -100,6 +100,18 @@ function contextMeterLabel(meter: NonNullable<AgentChatState["contextMeter"]>): 
 }
 
 /**
+ * Whether to surface the context meter at all. It doubles as a click-to-summarize
+ * button, so we only show it once summarizing would actually do something — i.e.
+ * enough history has accumulated to fold (past the summarize threshold), or a
+ * fold is already running. Below that a click just reports "not enough", so we
+ * hide the meter entirely rather than offer a no-op.
+ */
+function meterActionable(meter: NonNullable<AgentChatState["contextMeter"]>): boolean {
+  if (meter.state === "summarizing" || meter.state === "full") return true;
+  return meter.pct >= meter.summarize_at;
+}
+
+/**
  * Collapsible "catch up on what happened before you joined" card, shown at the
  * top of a public conversation (design §2). Uses the backend's rolling summary
  * so someone who joins a long-running chat late doesn't have to read hundreds of
@@ -504,7 +516,7 @@ export function AgentPanel({
             onSetVisibility={chat.setVisibility}
           />
         ) : null}
-        {chat.contextMeter && chat.contextMeter.pct > 0 ? (
+        {chat.contextMeter && meterActionable(chat.contextMeter) ? (
           <Tooltip>
             <TooltipTrigger
               render={

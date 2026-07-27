@@ -28,6 +28,33 @@ export interface AgentWidgetProps {
   presentation?: "floating" | "docked";
 }
 
+/** Query params of a shared message link (written by the panel's copy-link
+ *  action and by the backend's mention emails). */
+const DEEP_LINK_CONVERSATION = "ccAgentConversation";
+const DEEP_LINK_MESSAGE = "ccAgentMessage";
+
+/** A link pointing at one message: `?ccAgentConversation=<id>&ccAgentMessage=<seq|id>`. */
+function readDeepLink(): { conversationId: string; messageId?: string; seq?: number } | null {
+  if (typeof window === "undefined") return null;
+  const params = new URLSearchParams(window.location.search);
+  const conversationId = params.get(DEEP_LINK_CONVERSATION);
+  if (!conversationId) return null;
+  const anchor = params.get(DEEP_LINK_MESSAGE);
+  if (anchor && /^\d+$/.test(anchor)) return { conversationId, seq: Number(anchor) };
+  return { conversationId, messageId: anchor ?? undefined };
+}
+
+/** Drop the link's params from the address bar once followed, so a refresh (or a
+ *  bookmark) doesn't yank the reader back to the same message forever. */
+function stripDeepLink(): void {
+  if (typeof window === "undefined" || !window.history?.replaceState) return;
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has(DEEP_LINK_CONVERSATION)) return;
+  url.searchParams.delete(DEEP_LINK_CONVERSATION);
+  url.searchParams.delete(DEEP_LINK_MESSAGE);
+  window.history.replaceState(window.history.state, "", url.toString());
+}
+
 /**
  * Whether a message counts as unread for the closed-widget badge (skip streaming
  * stubs). Assistant/tool replies always count; another person's message in a
@@ -113,31 +140,48 @@ export function AgentWidget({
   );
   const muted = chat.myState?.muted ?? false;
 
-  // ----- bootstrap: load last conversation, then resolve initial open -----
-  // Runs once (uncontrolled only). Waits for the conversation list, loads the
-  // most recent conversation into the chat, and only then auto-opens — so the
-  // panel never flashes empty before its history arrives.
+  // ----- bootstrap: follow a deep link, or load the last conversation -----
+  // Runs once. A `?ccAgentConversation=…` link (copied from a message, or sent
+  // in a mention email) wins: it opens that conversation, scrolls to the linked
+  // message and opens the panel. Otherwise the most recent conversation is
+  // loaded before auto-opening, so the panel never flashes empty first.
   const bootRef = React.useRef(false);
   React.useEffect(() => {
     if (bootRef.current) return;
-    // Controlled *floating* widgets skip bootstrap. Docked widgets are
+    bootRef.current = true;
+    // Controlled *floating* widgets skip the history load. Docked widgets are
     // controlled too, but still load their last conversation so history is
     // there the moment they dock — we just never auto-open them (the host
     // owns the open state).
-    if (isControlled && !isDocked) {
-      chat.resumePending();
-      return;
-    }
-    bootRef.current = true;
+    const loadsHistory = (!isControlled || isDocked) && behavior.openLastConversation !== false;
+    const deepLink = readDeepLink();
     let cancelled = false;
     void (async () => {
-      if (behavior.openLastConversation !== false) {
+      if (deepLink) {
+        // Show the boot loader while the linked conversation loads, even for a
+        // widget that wouldn't otherwise bootstrap. (Set here, not in the
+        // initial state, so server and client render the same first pass.)
+        setBootstrapDone(false);
+        // Consume the params first so a later reload doesn't jump again.
+        stripDeepLink();
+        void chat.refreshConversations();
+        await chat.openConversation(deepLink.conversationId, {
+          jumpToMessageId: deepLink.messageId,
+          jumpToSeq: deepLink.seq,
+        });
+        if (cancelled) return;
+      } else if (loadsHistory) {
         const list = await chat.refreshConversations();
         if (cancelled) return;
         if (list.length) await chat.openConversation(list[0].id);
         if (cancelled) return;
       }
-      if (!isControlled) {
+      // A deep link always opens the panel — the reader followed it to read
+      // something. For a controlled widget that's a request to the host.
+      if (deepLink) {
+        if (!isControlled) setUncontrolledOpen(true);
+        onOpenChange?.(true);
+      } else if (!isControlled) {
         let shouldOpen = behavior.initialOpen ?? false;
         if (behavior.persistOpenState) {
           try {

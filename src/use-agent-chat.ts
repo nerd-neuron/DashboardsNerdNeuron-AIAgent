@@ -246,7 +246,10 @@ export interface AgentChatActions {
   transcribe: (audio: Blob) => Promise<string>;
   resolveApproval: (callId: string, approve: boolean) => Promise<void>;
   newChat: () => void;
-  openConversation: (conversationId: string, opts?: { jumpToSeq?: number | null }) => Promise<void>;
+  openConversation: (
+    conversationId: string,
+    opts?: { jumpToSeq?: number | null; jumpToMessageId?: string | null },
+  ) => Promise<void>;
   refreshConversations: () => Promise<CollabConversationSummary[]>;
   deleteConversation: (conversationId: string) => Promise<void>;
   /** Toggle the open conversation between private and public (creator only). */
@@ -854,7 +857,7 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
   }, [client, handleFailure]);
 
   const openConversation = React.useCallback(
-    async (id: string, opts?: { jumpToSeq?: number | null }) => {
+    async (id: string, opts?: { jumpToSeq?: number | null; jumpToMessageId?: string | null }) => {
       setError(null);
       try {
         const payload = await client.getConversation(id);
@@ -890,7 +893,13 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
         setOldestSeq(payload.oldest_seq ?? null);
         // A deep link / search result asks to land on a specific message; the
         // panel scrolls + flashes it once the transcript is in place (§12/§13).
-        setPendingJump(opts?.jumpToSeq != null ? { seq: opts.jumpToSeq } : null);
+        setPendingJump(
+          opts?.jumpToSeq != null
+            ? { seq: opts.jumpToSeq }
+            : opts?.jumpToMessageId
+              ? { id: opts.jumpToMessageId }
+              : null,
+        );
         setConversationEpoch((e) => e + 1);
       } catch (err) {
         // The cached/last conversation may have been deleted, or access revoked

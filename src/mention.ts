@@ -42,11 +42,33 @@ export function findActiveMention(value: string, caret: number): ActiveMention |
   return { at: caret - query.length - 1, query };
 }
 
-/** Filter mentionables by the active query (case-insensitive substring; agent always shown). */
+/**
+ * Filter mentionables by the active query, case-insensitively, and rank the best
+ * answer first: names that start with the query, then names with a word starting
+ * with it, then anywhere in the name.
+ *
+ * The agent is matched on the same terms as everyone else — by its handle or its
+ * name. It used to be pinned into every result, which made typing "@row" offer
+ * the assistant at the top and Enter insert "@agent" instead of Rowan.
+ * With no query at all the agent stays first (it's the most common mention).
+ */
 export function filterMentions(items: MentionItem[], query: string): MentionItem[] {
   const q = query.trim().toLowerCase();
   if (!q) return items;
-  return items.filter((item) => item.isAgent || item.name.toLowerCase().includes(q));
+  const rank = (item: MentionItem): number => {
+    const haystacks = [item.name, ...(item.token ? [item.token] : [])].map((value) => value.toLowerCase());
+    for (const value of haystacks) {
+      if (value.startsWith(q)) return 0;
+      if (value.split(/[\s._-]+/).some((word) => word.startsWith(q))) return 1;
+      if (value.includes(q)) return 2;
+    }
+    return -1; // no match
+  };
+  return items
+    .map((item, index) => ({ index, item, score: rank(item) }))
+    .filter((entry) => entry.score >= 0)
+    .sort((a, b) => a.score - b.score || a.index - b.index)
+    .map((entry) => entry.item);
 }
 
 /** Replace the active @query with the mention token, returning the new text + caret. */

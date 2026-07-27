@@ -107,7 +107,10 @@ export function AgentComposer({
     () => (mention ? filterMentions(mentionables ?? [], mention.query).slice(0, 6) : []),
     [mention, mentionables],
   );
-  const mentionOpen = mention !== null && mentionItems.length > 0;
+  // Stay open with a "no matches" row rather than vanishing: a picker that
+  // silently disappears reads as broken, when the honest answer is that nobody
+  // matched what was typed.
+  const mentionOpen = mention !== null && Boolean(mentionables?.length);
 
   const detectMention = React.useCallback(
     (text: string, caret: number) => {
@@ -118,9 +121,9 @@ export function AgentComposer({
   );
 
   const pickMention = React.useCallback(
-    (item: MentionItem) => {
+    (item: MentionItem | undefined) => {
       const active = mention;
-      if (!active) return;
+      if (!active || !item) return;
       const caret = textareaRef.current?.selectionStart ?? value.length;
       const result = applyMention(value, active, caret, item);
       picked.current.set(item.id, item);
@@ -230,6 +233,11 @@ export function AgentComposer({
       >
         {mentionOpen ? (
           <div className="absolute inset-x-1 bottom-full z-20 mb-1.5 overflow-hidden rounded-xl border border-border bg-popover py-1 shadow-md">
+            {mentionItems.length === 0 ? (
+              <div className="px-2.5 py-1.5 text-muted-foreground text-sm">
+                No one matching “{mention?.query}”
+              </div>
+            ) : null}
             {mentionItems.map((item, i) => (
               <button
                 className={cn(
@@ -358,6 +366,15 @@ export function AgentComposer({
               onClick={(event) => detectMention(value, event.currentTarget.selectionStart ?? value.length)}
               onKeyDown={(event) => {
                 if (mentionOpen) {
+                  if (event.key === "Escape") {
+                    event.preventDefault();
+                    setMention(null);
+                    return;
+                  }
+                }
+                // Navigation/selection only when there is something to select —
+                // otherwise Enter must still send the message.
+                if (mentionOpen && mentionItems.length > 0) {
                   if (event.key === "ArrowDown") {
                     event.preventDefault();
                     setMentionIndex((i) => (i + 1) % mentionItems.length);
@@ -370,12 +387,7 @@ export function AgentComposer({
                   }
                   if (event.key === "Enter" || event.key === "Tab") {
                     event.preventDefault();
-                    pickMention(mentionItems[mentionIndex]);
-                    return;
-                  }
-                  if (event.key === "Escape") {
-                    event.preventDefault();
-                    setMention(null);
+                    pickMention(mentionItems[Math.min(mentionIndex, mentionItems.length - 1)]);
                     return;
                   }
                 }

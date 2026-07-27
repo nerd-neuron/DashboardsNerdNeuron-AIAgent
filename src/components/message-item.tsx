@@ -15,7 +15,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@cntyclub/ui-react";
-import { CornerUpLeftIcon, FileTextIcon, LinkIcon, PencilIcon, Trash2Icon } from "lucide-react";
+import { CheckIcon, CornerUpLeftIcon, FileTextIcon, LinkIcon, PencilIcon, Trash2Icon } from "lucide-react";
 import * as React from "react";
 
 import { IMAGE_ACCEPT } from "../file-support";
@@ -129,6 +129,23 @@ function MessageActions({
   onReply?: (m: AgentMessage) => void;
   text?: string;
 }) {
+  // Copying the link flips the icon to a check for a moment, exactly like the
+  // copy-text button next to it — without that the click looked like a no-op.
+  const [linkCopied, setLinkCopied] = React.useState(false);
+  const linkTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  React.useEffect(
+    () => () => {
+      if (linkTimer.current) clearTimeout(linkTimer.current);
+    },
+    [],
+  );
+  const copyLink = React.useCallback(() => {
+    onCopyLink?.(message);
+    setLinkCopied(true);
+    if (linkTimer.current) clearTimeout(linkTimer.current);
+    linkTimer.current = setTimeout(() => setLinkCopied(false), 1500);
+  }, [message, onCopyLink]);
+
   if (!onReply && !onCopyLink && !onEdit && !onDelete && !text) return null;
   return (
     <div
@@ -160,16 +177,20 @@ function MessageActions({
           <TooltipTrigger
             render={
               <button
-                aria-label="Copy link to message"
+                aria-label={linkCopied ? "Link copied" : "Copy link to message"}
                 className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-                onClick={() => onCopyLink(message)}
+                onClick={copyLink}
                 type="button"
               >
-                <LinkIcon className="size-3.5" />
+                {linkCopied ? (
+                  <CheckIcon className="size-3.5 text-success" />
+                ) : (
+                  <LinkIcon className="size-3.5" />
+                )}
               </button>
             }
           />
-          <TooltipContent>Copy link</TooltipContent>
+          <TooltipContent>{linkCopied ? "Link copied!" : "Copy link"}</TooltipContent>
         </Tooltip>
       ) : null}
       {onEdit ? (

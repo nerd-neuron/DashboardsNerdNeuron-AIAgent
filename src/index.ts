@@ -79,6 +79,7 @@ export type {
   DocumentBlock,
   DocumentFormat,
   MentionableUser,
+  MentionNotification,
   MessageBlock,
   MessageSender,
   ParticipantRole,

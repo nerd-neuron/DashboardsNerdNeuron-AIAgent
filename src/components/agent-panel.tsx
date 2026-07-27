@@ -56,7 +56,7 @@ import { groupMessages, type RenderItem } from "../message-group";
 import { dayKey, formatDayLabel } from "../message-time";
 import type { AgentChatActions, AgentChatState } from "../use-agent-chat";
 import { useComposerDraft } from "../use-composer-draft";
-import type { AgentConfig, AgentMessage, ConversationFile } from "../types";
+import type { AgentConfig, AgentMessage, ConversationFile, MentionNotification } from "../types";
 import { AgentComposer } from "./agent-composer";
 import { AgentVisibilityControl } from "./agent-visibility-control";
 import { BootLoader } from "./boot-loader";
@@ -64,6 +64,7 @@ import { ChatScroller } from "./chat-scroller";
 import { ConfirmDialog } from "./confirm-dialog";
 import { CopyButton } from "./copy-button";
 import { FilesTab } from "./files-tab";
+import { MentionToasts } from "./mention-toast";
 import { MessageItem, type ReplyReference } from "./message-item";
 import { SearchView } from "./search-view";
 import { ThinkingIndicator } from "./thinking-indicator";
@@ -167,6 +168,8 @@ export interface AgentPanelProps {
   onAlwaysApprove: (toolName: string) => void;
   /** Message id to render a "New messages" divider before (arrived while closed). */
   newMessageAnchorId?: string | null;
+  /** Open the conversation an @-mention points at, landing on its message. */
+  onOpenMention?: (mention: MentionNotification) => void;
   /** The widget is still bootstrapping its last conversation — show a skeleton
    *  instead of the empty "new chat" state so opening never flashes (design §1). */
   booting?: boolean;
@@ -194,6 +197,7 @@ export function AgentPanel({
   newMessageAnchorId,
   onAlwaysApprove,
   onClose,
+  onOpenMention,
   onToggleAgentMode,
 }: AgentPanelProps) {
   // Unsent composer text, persisted in localStorage so it survives closing /
@@ -504,6 +508,14 @@ export function AgentPanel({
       onDragOver={uploadEnabled ? (event) => event.preventDefault() : undefined}
       onDrop={onDrop}
     >
+      {/* "X mentioned you" — announced over the panel wherever the reader is (§7). */}
+      {onOpenMention && chat.mentions.length ? (
+        <MentionToasts
+          mentions={chat.mentions}
+          onDismiss={chat.dismissMention}
+          onOpen={onOpenMention}
+        />
+      ) : null}
       {dragging && view === "chat" ? (
         <div className="pointer-events-none absolute inset-0 z-40 flex flex-col items-center justify-center gap-2 bg-background/85 backdrop-blur-sm">
           <div className="flex flex-col items-center gap-2 rounded-2xl border-2 border-primary/40 border-dashed px-8 py-6 text-center">

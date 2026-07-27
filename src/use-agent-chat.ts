@@ -17,6 +17,7 @@ import type {
   ConversationParticipant,
   CollabConversationSummary,
   MentionableUser,
+  MentionNotification,
   MessageSender,
   PendingApproval,
   SearchResult,
@@ -207,6 +208,13 @@ export interface AgentChatState {
    * the participant list).
    */
   mentionables: MentionableUser[];
+  /**
+   * Unread @-mentions of the caller, across every conversation they can see —
+   * what the widget announces in-app ("X mentioned you"), so being called in
+   * doesn't depend on noticing an email. Cleared by reading the conversation, or
+   * dismissed locally.
+   */
+  mentions: MentionNotification[];
   /** My per-conversation state (read position, draft, flags). */
   myState: ConversationMyState | null;
   /** Users currently typing, by id → display name (public conversations). */
@@ -275,6 +283,10 @@ export interface AgentChatActions {
   setMuted: (muted: boolean) => Promise<void>;
   /** Clear a pending jump once the panel has scrolled to + flashed it. */
   consumeJump: () => void;
+  /** Stop announcing one mention (the user saw it and waved it away). */
+  dismissMention: (mentionId: string) => void;
+  /** Re-check for unread @-mentions now (the poll does this on its own). */
+  refreshMentions: () => Promise<void>;
   clearError: () => void;
 }
 
@@ -311,6 +323,11 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
   const [catchUpSummary, setCatchUpSummary] = React.useState<string | null>(null);
   const [participants, setParticipants] = React.useState<ConversationParticipant[]>([]);
   const [mentionables, setMentionables] = React.useState<MentionableUser[]>([]);
+  const [mentions, setMentions] = React.useState<MentionNotification[]>([]);
+  // Mentions the user has already been shown and waved away this session. The
+  // server still considers them unread (reading the conversation is what clears
+  // them), but re-announcing one they dismissed would be nagging.
+  const dismissedMentionsRef = React.useRef<Set<string>>(new Set());
   const [myState, setMyState] = React.useState<ConversationMyState | null>(null);
   const [typingUsers, setTypingUsers] = React.useState<Record<string, string>>({});
   const [realtimeStatus, setRealtimeStatus] = React.useState<
@@ -596,6 +613,39 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
       cancelled = true;
     };
   }, [client, conversationId, isPublic]);
+
+  // ----- unread @-mentions, across all conversations (design §7) -----
+  // Polled rather than pushed: a mention can land in a conversation this widget
+  // has never opened (so there's no socket for it), and it must survive a reload
+  // — both of which a poll of the server's own unread state handles.
+  const refreshMentions = React.useCallback(async () => {
+    if (!collabCapableRef.current && conversationId == null) return;
+    try {
+      const { mentions: rows } = await client.listMentions(20);
+      setMentions((rows ?? []).filter((row) => !dismissedMentionsRef.current.has(row.id)));
+    } catch {
+      // Pre-collab backend (404) or offline — no notifications, no noise.
+    }
+  }, [client, conversationId]);
+
+  const mentionPollMs = config.collaboration?.mentionPollMs ?? 30_000;
+  React.useEffect(() => {
+    if (config.collaboration?.enabled === false || mentionPollMs <= 0) return;
+    void refreshMentions();
+    const timer = setInterval(() => void refreshMentions(), mentionPollMs);
+    return () => clearInterval(timer);
+  }, [config.collaboration?.enabled, mentionPollMs, refreshMentions]);
+
+  // Reading a conversation clears its mentions server-side; reflect that at once
+  // instead of waiting for the next poll.
+  const dropMentionsFor = React.useCallback((id: string) => {
+    setMentions((current) => current.filter((mention) => mention.conversation_id !== id));
+  }, []);
+
+  const dismissMention = React.useCallback((mentionId: string) => {
+    dismissedMentionsRef.current.add(mentionId);
+    setMentions((current) => current.filter((mention) => mention.id !== mentionId));
+  }, []);
 
   const streamingEnabled = config.streaming !== false && typeof ReadableStream !== "undefined";
 
@@ -893,6 +943,7 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
         setOldestSeq(payload.oldest_seq ?? null);
         // A deep link / search result asks to land on a specific message; the
         // panel scrolls + flashes it once the transcript is in place (§12/§13).
+        dropMentionsFor(id);
         setPendingJump(
           opts?.jumpToSeq != null
             ? { seq: opts.jumpToSeq }
@@ -912,7 +963,7 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
         handleFailure(err);
       }
     },
-    [client, handleFailure, newChat],
+    [client, dropMentionsFor, handleFailure, newChat],
   );
 
   // Populate collab metadata (visibility, participants, my_state, meter) for a
@@ -1040,11 +1091,12 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
       setMyState((current) =>
         current && seq > current.last_read_seq ? { ...current, last_read_seq: seq } : current,
       );
+      dropMentionsFor(conversationId);
       void client.markRead(conversationId, seq).catch(() => {
         /* best-effort */
       });
     },
-    [client, conversationId],
+    [client, conversationId, dropMentionsFor],
   );
 
   const saveDraft = React.useCallback(
@@ -1169,6 +1221,7 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
     currentConversation,
     deleteConversation,
     deleteMessage,
+    dismissMention,
     editMessage,
     error,
     expectingReply,
@@ -1178,6 +1231,7 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
     loadingOlder,
     markRead,
     mentionables,
+    mentions,
     messages,
     myState,
     newChat,
@@ -1187,6 +1241,7 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
     pendingJump,
     realtimeStatus,
     refreshConversations,
+    refreshMentions,
     replyingTo,
     resolveApproval,
     resolvingApprovalId,

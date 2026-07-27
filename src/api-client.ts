@@ -12,6 +12,7 @@ import type {
   ConversationParticipant,
   ConversationSummary,
   MentionableUser,
+  MentionNotification,
   PendingApproval,
   SearchResult,
   SendOptions,
@@ -359,6 +360,11 @@ export class AgentApiClient {
    *  (teammates / event organizers), not only those who have already posted. */
   listMentionables(conversationId: string): Promise<{ mentionables: MentionableUser[] }> {
     return this.request(`/agent-mode/conversations/${conversationId}/mentionables/`);
+  }
+
+  /** The caller's unread @-mentions across every conversation they can see. */
+  listMentions(limit = 20): Promise<{ mentions: MentionNotification[] }> {
+    return this.request(`/agent-mode/mentions/?limit=${limit}`);
   }
 
   markRead(conversationId: string, seq: number): Promise<Record<string, unknown>> {

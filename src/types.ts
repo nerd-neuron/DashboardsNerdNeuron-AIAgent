@@ -175,6 +175,24 @@ export interface MentionableUser {
   is_creator: boolean;
 }
 
+/**
+ * An @-mention of the caller they haven't caught up with yet, from any
+ * conversation they can see. Drives the in-app notification: a toast while the
+ * widget is open, a chip above the launcher while it's closed. Clearing is
+ * implicit — reading past the message (the normal read receipt) drops it.
+ */
+export interface MentionNotification {
+  id: string;
+  conversation_id: string;
+  conversation_title: string;
+  message_id: string;
+  message_seq?: number | null;
+  /** First ~180 chars of the message that mentioned you. */
+  snippet: string;
+  sender?: MessageSender | null;
+  created_at: string;
+}
+
 /** The calling user's per-conversation state, from the conversation detail. */
 export interface ConversationMyState {
   role: ParticipantRole;
@@ -482,6 +500,11 @@ export interface AgentConfig {
      * "my events" API (`GET /organizer/events/`). Omit for sponsor (team) scope.
      */
     listEvents?: () => Promise<{ id: string; title: string }[]>;
+    /**
+     * How often (ms) to check for @-mentions of the user, which drive the in-app
+     * notification. Default 30000; set 0 to switch the check off entirely.
+     */
+    mentionPollMs?: number;
   };
   /**
    * Realtime updates over WebSocket for public conversations. Default: enabled.

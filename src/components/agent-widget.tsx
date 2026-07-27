@@ -5,10 +5,11 @@ import { AnimatePresence, motion } from "motion/react";
 import { SparklesIcon } from "lucide-react";
 import * as React from "react";
 
-import type { AgentConfig, AgentMessage } from "../types";
+import type { AgentConfig, AgentMessage, MentionNotification } from "../types";
 import { useAgentChat } from "../use-agent-chat";
 import { useAlwaysApprove } from "../use-always-approve";
 import { AgentPanel } from "./agent-panel";
+import { MentionChip } from "./mention-toast";
 
 export interface AgentWidgetProps {
   config: AgentConfig;
@@ -262,6 +263,9 @@ export function AgentWidget({
   }, [sending, messages]);
 
   const approvalWaiting = pendingApprovals.length > 0;
+  // While closed, the newest unread mention is the thing worth surfacing above
+  // the launcher — someone is waiting on this reader specifically.
+  const newestMention = chat.mentions[0] ?? null;
 
   // ----- auto-approve trusted write tools -----
   const { isAlwaysApproved } = alwaysApprove;
@@ -321,6 +325,22 @@ export function AgentWidget({
     config.navigate(path, { scrollTo: scrollTo ?? null });
   }, [chat.conversationEpoch, config, fullscreen, messages, open]);
 
+  // Following a mention: open the conversation it lives in, land on the message,
+  // and make sure the panel is actually visible (it may have been closed, or a
+  // host may own the open state).
+  const openMention = React.useCallback(
+    (mention: MentionNotification) => {
+      chat.dismissMention(mention.id);
+      void chat.openConversation(mention.conversation_id, {
+        jumpToMessageId: mention.message_id,
+        jumpToSeq: mention.message_seq ?? undefined,
+      });
+      if (!isControlled) setUncontrolledOpen(true);
+      onOpenChange?.(true);
+    },
+    [chat, isControlled, onOpenChange],
+  );
+
   const closePanel = React.useCallback(() => {
     setOpen(false);
     setAgentMode(false);
@@ -358,6 +378,8 @@ export function AgentWidget({
                 <StatusChip key={workLabel} tone="muted">
                   {workLabel}
                 </StatusChip>
+              ) : newestMention ? (
+                <MentionChip key={newestMention.id} mention={newestMention} onOpen={openMention} />
               ) : unreadSummary ? (
                 <motion.button
                   animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -428,6 +450,7 @@ export function AgentWidget({
                 newMessageAnchorId={anchorId}
                 onAlwaysApprove={alwaysApprove.setAlwaysApprove}
                 onClose={closePanel}
+                onOpenMention={openMention}
                 onToggleAgentMode={() => {}}
               />
             </motion.div>
@@ -478,6 +501,7 @@ export function AgentWidget({
               newMessageAnchorId={anchorId}
               onAlwaysApprove={alwaysApprove.setAlwaysApprove}
               onClose={closePanel}
+              onOpenMention={openMention}
               onToggleAgentMode={() => setAgentMode((value) => !value)}
             />
           </motion.div>

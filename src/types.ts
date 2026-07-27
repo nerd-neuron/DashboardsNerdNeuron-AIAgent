@@ -95,6 +95,8 @@ export interface AgentMessage
   reply_to_id?: string;
   /** True once the author edited this message (collab). */
   edited?: boolean;
+  /** What the message said before its first edit — revealed behind "edited". */
+  original_content?: string | null;
   /** True when tombstoned — render as "message deleted" (collab). */
   deleted?: boolean;
   /**

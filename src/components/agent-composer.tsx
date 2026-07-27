@@ -46,6 +46,12 @@ export interface AgentComposerProps {
   onError?: (message: string) => void;
   /** @-mention targets (participants + agent). Omit/empty to disable the picker. */
   mentionables?: MentionItem[];
+  /**
+   * Any change to this value pulls focus back into the textarea. The panel
+   * changes it when a new chat starts or a reply is picked, so the user can
+   * just start typing instead of clicking into the box first.
+   */
+  focusSignal?: string | number;
 }
 
 /** Append dictated text to what's already typed, inserting a space when needed. */
@@ -68,6 +74,7 @@ export function AgentComposer({
   className,
   disabled,
   files,
+  focusSignal,
   mentionables,
   onError,
   onPickFiles,
@@ -146,6 +153,15 @@ export function AgentComposer({
   React.useEffect(() => {
     if (!disabled) textareaRef.current?.focus();
   }, [disabled]);
+
+  // Focus on demand: a new chat, or a reply the user just picked. Deferred a
+  // tick so it lands after the surrounding layout change (the reply banner
+  // appearing, the transcript being replaced).
+  React.useEffect(() => {
+    if (disabled || focusSignal === undefined) return;
+    const handle = setTimeout(() => textareaRef.current?.focus(), 0);
+    return () => clearTimeout(handle);
+  }, [disabled, focusSignal]);
 
   React.useEffect(() => {
     const textarea = textareaRef.current;

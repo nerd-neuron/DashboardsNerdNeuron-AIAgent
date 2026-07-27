@@ -67,11 +67,17 @@ export function AgentWidget({
 
   const [uncontrolledOpen, setUncontrolledOpen] = React.useState(false);
   const open = controlledOpen ?? uncontrolledOpen;
+  // Whether this widget will run the bootstrap below (load the last
+  // conversation). Docked widgets are controlled but still bootstrap — getting
+  // this wrong is what made the panel flash the "new chat" screen for a beat
+  // before jumping to the last conversation (design §1).
+  const willBootstrap =
+    (!isControlled || isDocked) && behavior.openLastConversation !== false;
   // Becomes true once the initial bootstrap (load last conversation, resolve
-  // initial open) has settled. Controlled widgets have no bootstrap, so they
-  // start "done" immediately. Used to hold off the unread baseline until the
-  // loaded history is in place.
-  const [bootstrapDone, setBootstrapDone] = React.useState(isControlled);
+  // initial open) has settled; widgets that never bootstrap start done. Gates
+  // the branded boot loader and holds off the unread baseline until the loaded
+  // history is in place.
+  const [bootstrapDone, setBootstrapDone] = React.useState(!willBootstrap);
 
   const persist = React.useCallback(
     (next: boolean) => {
@@ -118,7 +124,10 @@ export function AgentWidget({
     // controlled too, but still load their last conversation so history is
     // there the moment they dock — we just never auto-open them (the host
     // owns the open state).
-    if (isControlled && !isDocked) return;
+    if (isControlled && !isDocked) {
+      chat.resumePending();
+      return;
+    }
     bootRef.current = true;
     let cancelled = false;
     void (async () => {
@@ -144,6 +153,9 @@ export function AgentWidget({
         }
       }
       setBootstrapDone(true);
+      // History is in place — now it's safe to re-post anything the last page
+      // load left unconfirmed (a send interrupted by a refresh, design §10).
+      chat.resumePending();
     })();
     return () => {
       cancelled = true;

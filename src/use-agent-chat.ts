@@ -3,6 +3,7 @@
 import * as React from "react";
 
 import { AgentApiClient, AgentApiError } from "./api-client";
+import { clearOutbox, patchOutbox, readOutbox, writeOutbox } from "./outbox";
 import { AgentRealtimeClient } from "./realtime-client";
 import type {
   AgentConfig,
@@ -40,6 +41,32 @@ function newIdempotencyKey(): string {
 }
 
 /**
+ * Take over an optimistic bubble with its server echo: keep the placeholder's
+ * React key so the bubble doesn't remount (no blink), and keep the locally
+ * staged attachments when the echo arrived without them — the realtime fan-out
+ * announces an upload before its files are stored, and dropping them here is
+ * what made a sent screenshot vanish from the sender's own transcript.
+ */
+function adoptPlaceholder(echo: AgentMessage, placeholder: AgentMessage): AgentMessage {
+  return {
+    ...echo,
+    client_key: placeholder.client_key ?? placeholder.id,
+    ...(echo.attachments?.length ? {} : placeholder.attachments?.length ? { attachments: placeholder.attachments } : {}),
+  };
+}
+
+/** Fold a later, richer copy of a message we already hold into the stored one
+ *  (attachments/edits/blocks that weren't ready the first time it was sent). */
+function enrichMessage(stored: AgentMessage, incoming?: AgentMessage): AgentMessage {
+  if (!incoming || incoming === stored) return stored;
+  const gainsAttachments = Boolean(incoming.attachments?.length) && !stored.attachments?.length;
+  const gainsBlocks = Boolean(incoming.blocks?.length) && !stored.blocks?.length;
+  const changedText = (incoming.content ?? "") !== (stored.content ?? "");
+  if (!gainsAttachments && !gainsBlocks && !changedText) return stored;
+  return { ...stored, ...incoming, client_key: stored.client_key ?? stored.id };
+}
+
+/**
  * Merge realtime-delivered messages into the current list: dedupe by server id,
  * swap a trailing optimistic placeholder when its echo arrives (keeping the
  * bubble's key so it doesn't blink), and keep everything in server `seq` order
@@ -47,13 +74,19 @@ function newIdempotencyKey(): string {
  */
 function mergeMessages(current: AgentMessage[], incoming: AgentMessage[]): AgentMessage[] {
   if (!incoming?.length) return current;
+  const byId = new Map(incoming.filter((m) => m.id).map((m) => [m.id, m] as const));
   const settledIds = new Set(
     current.filter((m) => !m.id.startsWith(OPTIMISTIC_ID_PREFIX)).map((m) => m.id),
   );
   const additions = incoming.filter((m) => m.id && !settledIds.has(m.id));
-  if (!additions.length) return current;
 
-  let base = current;
+  // A message we already hold can arrive again more complete than the copy we
+  // have — the realtime fan-out announces a message the moment it is stored,
+  // which for an upload is before its files are attached. Fold the richer copy
+  // in rather than discarding it as a duplicate.
+  let base = settledIds.size ? current.map((m) => enrichMessage(m, byId.get(m.id))) : current;
+  if (!additions.length) return base;
+
   const optimistic = current.filter((m) => m.id.startsWith(OPTIMISTIC_ID_PREFIX));
   const placeholder = optimistic[optimistic.length - 1];
   if (placeholder) {
@@ -61,11 +94,8 @@ function mergeMessages(current: AgentMessage[], incoming: AgentMessage[]): Agent
       (m) => m.role === "user" && (m.content ?? "") === (placeholder.content ?? ""),
     );
     if (echoIndex !== -1) {
-      base = current.filter((m) => m.id !== placeholder.id);
-      additions[echoIndex] = {
-        ...additions[echoIndex],
-        client_key: placeholder.client_key ?? placeholder.id,
-      };
+      base = base.filter((m) => m.id !== placeholder.id);
+      additions[echoIndex] = adoptPlaceholder(additions[echoIndex], placeholder);
     }
   }
 
@@ -183,6 +213,14 @@ export interface AgentChatActions {
   deleteMessage: (messageId: string) => Promise<void>;
   /** Retry a failed send (design §10). */
   retryMessage: (message: AgentMessage) => void;
+  /**
+   * Re-post a message the previous page load never got confirmed (design §10).
+   * Called once by the widget after bootstrap: if the user hit refresh while a
+   * message was in flight, it goes out again under its original idempotency key,
+   * so it is either delivered for the first time or its interrupted turn is
+   * finished — either way the answer arrives instead of being lost.
+   */
+  resumePending: () => void;
   transcribe: (audio: Blob) => Promise<string>;
   resolveApproval: (callId: string, approve: boolean) => Promise<void>;
   newChat: () => void;
@@ -359,7 +397,13 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
         case "user_message":
           setMessages((current) => {
             const settled = current.filter((message) => !message.id.startsWith(OPTIMISTIC_ID_PREFIX));
-            if (settled.some((message) => message.id === event.message.id)) return settled;
+            if (settled.some((message) => message.id === event.message.id)) {
+              // Already delivered over the socket — but this copy may be richer
+              // (the socket announces an upload before its files are stored).
+              return settled.map((message) =>
+                message.id === event.message.id ? enrichMessage(message, event.message) : message,
+              );
+            }
             // Swap the in-flight placeholder — the LAST optimistic message —
             // in place (not remove + append): carrying its id as `client_key`
             // keeps the bubble's React key stable, so the DOM node survives
@@ -372,9 +416,7 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
             return current
               .filter((message) => !message.id.startsWith(OPTIMISTIC_ID_PREFIX) || message.id === placeholder.id)
               .map((message) =>
-                message.id === placeholder.id
-                  ? { ...event.message, client_key: placeholder.client_key ?? placeholder.id }
-                  : message,
+                message.id === placeholder.id ? adoptPlaceholder(event.message, placeholder) : message,
               );
           });
           break;
@@ -509,20 +551,27 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
 
   const streamingEnabled = config.streaming !== false && typeof ReadableStream !== "undefined";
 
-  const send = React.useCallback(
-    async (text: string, files?: File[], sendOpts?: { mentionUserIds?: string[] }) => {
-      if (sending) return;
-      if (!text.trim() && !(files && files.length)) return;
+  /**
+   * Post one message: optimistic bubble, outbox entry, stream (or plain POST),
+   * cleanup. Both a fresh send and a post-reload resume go through here — a
+   * resume just brings its own idempotency key, so the backend recognises the
+   * message it already stored and replays/finishes that turn (design §10).
+   */
+  const performSend = React.useCallback(
+    async (params: {
+      text: string;
+      files?: File[];
+      idempotencyKey: string;
+      mentionUserIds?: string[];
+      replyToId?: string | null;
+      threadRootId?: string | null;
+      targetConversationId: string | null;
+      expectReply: boolean;
+    }) => {
+      const { expectReply, files, idempotencyKey, mentionUserIds, targetConversationId, text } = params;
       setSending(true);
       setError(null);
-      // In a public chat the agent only replies when addressed; gate the
-      // "Thinking…" indicator on that so a human-to-human message doesn't flash
-      // it (design §5/§7). Private chats always expect a reply.
-      const publicConvo = currentConversation?.visibility === "public";
-      const agentHandle = configRef.current.collaboration?.agentHandle ?? "agent";
-      setExpectingReply(
-        !publicConvo || mentionsAgentHandle(text, agentHandle) || replyingTo?.role === "assistant",
-      );
+      setExpectingReply(expectReply);
       // Show the user's message immediately (then the typing indicator), rather
       // than waiting for the whole tool loop to finish before it appears. Stamp
       // my identity so a public bubble shows my name/avatar right away (§5).
@@ -532,23 +581,18 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
         : undefined;
       const optimistic = buildOptimisticUserMessage(text, files, sender);
       setMessages((current) => [...current, optimistic]);
-      // One key for this send: if the stream drops and we fall back to the plain
-      // POST (or the user retries), the server dedupes instead of double-posting.
-      const idempotencyKey = newIdempotencyKey();
-      // Thread this send onto the message being replied to, if any (design §5/§10):
-      // reply_to_id points at that message, thread_root_id at its thread's root so
-      // the backend groups parallel topics without guessing. Cleared right away so
-      // the next message isn't accidentally threaded onto the same one. @-mentioned
-      // user ids ride along so the backend records mentions for the right people.
-      const reply = replyingTo;
-      setReplyingTo(null);
       const options: SendOptions = {
         idempotencyKey,
-        ...(reply ? { replyToId: reply.id, threadRootId: reply.thread_root_id ?? reply.id } : {}),
-        ...(sendOpts?.mentionUserIds?.length ? { mentionUserIds: sendOpts.mentionUserIds } : {}),
+        ...(params.replyToId
+          ? { replyToId: params.replyToId, threadRootId: params.threadRootId ?? params.replyToId }
+          : {}),
+        ...(mentionUserIds?.length ? { mentionUserIds } : {}),
       };
       const controller = new AbortController();
       abortRef.current = controller;
+      // Once the server owns the message (or the user aborted deliberately) the
+      // queued copy must go, so a later reload doesn't resend it.
+      let settled = false;
       try {
         if (streamingEnabled) {
           const ctx = { streamingId: null as string | null };
@@ -556,26 +600,41 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
           try {
             await client.streamMessage(
               text,
-              conversationId,
+              targetConversationId,
               files,
               (event) => {
                 started = true;
+                // A brand-new conversation gets its id mid-stream; stamp it on the
+                // queued entry so a reload resumes into the right transcript.
+                if (event.type === "conversation") {
+                  patchOutbox(configRef.current.clientId, { conversationId: event.conversation_id });
+                }
                 handleStreamEvent(event, ctx);
               },
               controller.signal,
               options,
             );
+            settled = true;
             return;
           } catch (err) {
-            if (isAbort(err)) return; // user pressed Stop — the partial reply stays
+            if (isAbort(err)) {
+              settled = true; // user pressed Stop — the partial reply stays
+              return;
+            }
             // Mid-stream failure: surface it. Failure to start: fall back below.
             if (started) throw err;
           }
         }
-        const response = await client.sendMessage(text, conversationId, files, options);
+        const response = await client.sendMessage(text, targetConversationId, files, options);
+        settled = true;
+        if (response.conversation_id) {
+          patchOutbox(configRef.current.clientId, { conversationId: response.conversation_id });
+        }
         applyResponse(response);
       } catch (err) {
-        if (!isAbort(err)) {
+        if (isAbort(err)) {
+          settled = true;
+        } else {
           // Keep the message visible, flagged failed, so it can be retried (§10).
           setMessages((current) =>
             current.map((m) => (m.id === optimistic.id ? { ...m, failed: true } : m)),
@@ -585,21 +644,89 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
       } finally {
         abortRef.current = null;
         setSending(false);
+        if (settled) clearOutbox(configRef.current.clientId, idempotencyKey);
       }
     },
-    [
-      applyResponse,
-      client,
-      conversationId,
-      currentConversation,
-      handleFailure,
-      handleStreamEvent,
-      participants,
-      replyingTo,
-      sending,
-      streamingEnabled,
-    ],
+    [applyResponse, client, handleFailure, handleStreamEvent, participants, streamingEnabled],
   );
+
+  const send = React.useCallback(
+    async (text: string, files?: File[], sendOpts?: { mentionUserIds?: string[] }) => {
+      if (sending) return;
+      if (!text.trim() && !(files && files.length)) return;
+      // In a public chat the agent only replies when addressed; gate the
+      // "Thinking…" indicator on that so a human-to-human message doesn't flash
+      // it (design §5/§7). Private chats always expect a reply.
+      const publicConvo = currentConversation?.visibility === "public";
+      const agentHandle = configRef.current.collaboration?.agentHandle ?? "agent";
+      const expectReply =
+        !publicConvo || mentionsAgentHandle(text, agentHandle) || replyingTo?.role === "assistant";
+      // One key for this send: if the stream drops and we fall back to the plain
+      // POST (or the user retries, or the page reloads), the server dedupes
+      // instead of double-posting.
+      const idempotencyKey = newIdempotencyKey();
+      // Thread this send onto the message being replied to, if any (design §5/§10):
+      // reply_to_id points at that message, thread_root_id at its thread's root so
+      // the backend groups parallel topics without guessing. Cleared right away so
+      // the next message isn't accidentally threaded onto the same one. @-mentioned
+      // user ids ride along so the backend records mentions for the right people.
+      const reply = replyingTo;
+      setReplyingTo(null);
+      // Queue it before it leaves the browser: whatever happens to this tab, the
+      // message (and the answer it earns) is recoverable on the next load.
+      // Attachments can't be stored, so a files-only send isn't queued.
+      if (text.trim()) {
+        writeOutbox(configRef.current.clientId, {
+          conversationId,
+          createdAt: Date.now(),
+          idempotencyKey,
+          ...(files?.length ? { fileNames: files.map((file) => file.name) } : {}),
+          ...(sendOpts?.mentionUserIds?.length ? { mentionUserIds: sendOpts.mentionUserIds } : {}),
+          ...(reply ? { replyToId: reply.id, threadRootId: reply.thread_root_id ?? reply.id } : {}),
+          text,
+        });
+      }
+      await performSend({
+        expectReply,
+        files,
+        idempotencyKey,
+        mentionUserIds: sendOpts?.mentionUserIds,
+        replyToId: reply?.id ?? null,
+        targetConversationId: conversationId,
+        text,
+        threadRootId: reply ? (reply.thread_root_id ?? reply.id) : null,
+      });
+    },
+    [conversationId, currentConversation, performSend, replyingTo, sending],
+  );
+
+  // ----- resume a send that a page reload interrupted (design §10) -----
+  // Armed by the widget once its bootstrap has settled (the last conversation is
+  // loaded), so we never fire into a transcript that's about to be replaced.
+  const [resumeArmed, setResumeArmed] = React.useState(false);
+  const resumePending = React.useCallback(() => setResumeArmed(true), []);
+  React.useEffect(() => {
+    if (!resumeArmed || sending) return;
+    const entry = readOutbox(configRef.current.clientId);
+    if (!entry) {
+      setResumeArmed(false);
+      return;
+    }
+    // Wait until the conversation it belongs to is the one on screen.
+    if ((entry.conversationId ?? null) !== (conversationId ?? null)) return;
+    setResumeArmed(false);
+    const publicConvo = currentConversation?.visibility === "public";
+    const agentHandle = configRef.current.collaboration?.agentHandle ?? "agent";
+    void performSend({
+      expectReply: !publicConvo || mentionsAgentHandle(entry.text, agentHandle),
+      idempotencyKey: entry.idempotencyKey,
+      mentionUserIds: entry.mentionUserIds,
+      replyToId: entry.replyToId ?? null,
+      targetConversationId: entry.conversationId ?? null,
+      text: entry.text,
+      threadRootId: entry.threadRootId ?? null,
+    });
+  }, [conversationId, currentConversation, performSend, resumeArmed, sending]);
 
   const retryMessage = React.useCallback(
     (message: AgentMessage) => {
@@ -1004,6 +1131,7 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
     replyingTo,
     resolveApproval,
     resolvingApprovalId,
+    resumePending,
     retryMessage,
     saveDraft,
     search,

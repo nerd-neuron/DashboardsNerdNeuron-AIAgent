@@ -8,6 +8,9 @@ import {
   ChatMessageBubble,
   cn,
   Markdown,
+  Popover,
+  PopoverPopup,
+  PopoverTrigger,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -79,10 +82,13 @@ function ReplyChip({
 }) {
   const clickable = Boolean(onJumpTo) && !reference.deleted;
   return (
-    <div className={cn("flex min-w-0", align === "end" && "justify-end")}>
+    // `w-full` matters: the bubble column is `items-end`, so without it this row
+    // shrink-wraps its content and a long quote runs straight out of the panel
+    // instead of truncating (§5).
+    <div className={cn("flex w-full min-w-0", align === "end" && "justify-end")}>
       <button
         className={cn(
-          "mb-1 flex min-w-0 max-w-full items-center gap-1.5 rounded-md border-primary/40 border-l-2 bg-muted/40 py-0.5 pr-2 pl-1.5 text-left text-muted-foreground text-xs",
+          "mb-1 flex min-w-0 max-w-[85%] items-center gap-1.5 rounded-md border-primary/40 border-l-2 bg-muted/40 py-0.5 pr-2 pl-1.5 text-left text-muted-foreground text-xs",
           clickable && "cursor-pointer hover:bg-muted/70",
         )}
         disabled={!clickable}
@@ -207,8 +213,19 @@ function MessageActions({
 
 /** Small muted meta line under a bubble: the send time (hour:minute only, no
  *  date — the date lives once in the day's group divider) plus an "edited"
- *  marker when present. Aligned to the bubble's side. */
-function MessageMeta({ align, edited, iso }: { align: "start" | "end"; edited?: boolean; iso?: string }) {
+ *  marker when present. When the backend kept what the message first said,
+ *  "edited" is a button that reveals that original text (§15). */
+function MessageMeta({
+  align,
+  edited,
+  iso,
+  originalContent,
+}: {
+  align: "start" | "end";
+  edited?: boolean;
+  iso?: string;
+  originalContent?: string | null;
+}) {
   const clock = messageClock(iso);
   if (!clock && !edited) return null;
   return (
@@ -218,7 +235,31 @@ function MessageMeta({ align, edited, iso }: { align: "start" | "end"; edited?: 
         align === "end" && "justify-end",
       )}
     >
-      {edited ? <span>edited</span> : null}
+      {edited ? (
+        originalContent ? (
+          <Popover>
+            <PopoverTrigger
+              render={
+                <button
+                  aria-label="Show the original message"
+                  className="cursor-pointer underline decoration-dotted underline-offset-2 hover:text-foreground"
+                  type="button"
+                >
+                  edited
+                </button>
+              }
+            />
+            <PopoverPopup className="max-w-72 p-2.5">
+              <div className="mb-1 font-medium text-[10px] text-muted-foreground uppercase tracking-wide">
+                Original message
+              </div>
+              <div className="whitespace-pre-wrap break-words text-foreground text-xs">{originalContent}</div>
+            </PopoverPopup>
+          </Popover>
+        ) : (
+          <span>edited</span>
+        )
+      ) : null}
       {clock ? <time dateTime={iso}>{clock}</time> : null}
     </div>
   );
@@ -384,7 +425,12 @@ export function MessageItem({
                 ) : null}
               </div>
             ) : null}
-            <MessageMeta align="end" edited={message.edited} iso={message.created_at} />
+            <MessageMeta
+              align="end"
+              edited={message.edited}
+              iso={message.created_at}
+              originalContent={message.original_content}
+            />
             <MessageActions
               align="end"
               message={message}

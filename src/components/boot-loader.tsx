@@ -1,6 +1,5 @@
 "use client";
 
-import { motion } from "motion/react";
 import * as React from "react";
 
 // The Country Club monogram, used as a CSS mask so a light band can sweep across
@@ -21,36 +20,60 @@ const MASK_STYLE: React.CSSProperties = {
 };
 
 /**
+ * The sweep is a wide gradient scrolled by `background-position`, clipped to the
+ * monogram — one compositor-friendly CSS animation instead of a per-frame JS
+ * one, so it stays smooth even while the app is busy booting. Kept in a plain
+ * <style> tag (not Tailwind classes) because consumers only `@source` the
+ * ui-kit's dist, and generated utility classes for a nested package get purged.
+ */
+const SWEEP_CSS = `
+@keyframes cc-agent-boot-sweep {
+  from { background-position: 160% 0; }
+  to   { background-position: -60% 0; }
+}
+@keyframes cc-agent-boot-pulse {
+  0%, 100% { opacity: 0.38; }
+  50%      { opacity: 0.85; }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="agent-boot-sweep"], [data-slot="agent-boot-label"] { animation: none !important; }
+}
+`;
+
+const SWEEP_STYLE: React.CSSProperties = {
+  ...MASK_STYLE,
+  animation: "cc-agent-boot-sweep 1.9s linear infinite",
+  backgroundImage:
+    "linear-gradient(100deg, transparent 30%, color-mix(in oklab, var(--primary) 70%, transparent) 44%," +
+    " color-mix(in oklab, var(--primary) 96%, white) 50%," +
+    " color-mix(in oklab, var(--primary) 70%, transparent) 56%, transparent 70%)",
+  backgroundRepeat: "no-repeat",
+  backgroundSize: "220% 100%",
+};
+
+/**
  * Branded boot state, shown while the widget loads its last conversation so the
  * empty "new chat" screen never flashes first (design §1). The Country Club
- * monogram sits muted, with a soft light band looping across it (masked to the
- * logo's exact shape) until the data arrives.
+ * monogram sits muted, with a light sweeping across it — both layers masked to
+ * the logo's exact shape — until the history is in place.
  */
 export function BootLoader({ label = "Loading your conversations…" }: { label?: string }) {
   return (
-    <div className="flex h-full flex-1 flex-col items-center justify-center gap-3.5">
+    <div className="flex h-full min-h-40 flex-1 flex-col items-center justify-center gap-3.5">
+      <style>{SWEEP_CSS}</style>
       <div aria-hidden className="relative" style={{ height: 40, width: 78 }}>
-        <div className="absolute inset-0 overflow-hidden" style={MASK_STYLE}>
-          {/* Muted base logo so the shape is always legible between sweeps. */}
-          <div className="absolute inset-0 bg-muted-foreground/25" />
-          {/* Light band looping across the logo shape. */}
-          <motion.div
-            animate={{ x: ["-90%", "190%"] }}
-            className="absolute inset-y-0 w-2/3"
-            style={{
-              background: "linear-gradient(90deg, transparent, color-mix(in oklab, var(--primary) 85%, white), transparent)",
-            }}
-            transition={{ duration: 1.5, ease: "easeInOut", repeat: Infinity }}
-          />
-        </div>
+        {/* Muted base logo so the shape is always legible between sweeps. */}
+        <div className="absolute inset-0 bg-muted-foreground/25" style={MASK_STYLE} />
+        {/* The light, riding across the same shape. */}
+        <div className="absolute inset-0" data-slot="agent-boot-sweep" style={SWEEP_STYLE} />
       </div>
-      <motion.span
-        animate={{ opacity: [0.4, 0.85, 0.4] }}
+      <span
         className="text-muted-foreground text-xs"
-        transition={{ duration: 1.8, ease: "easeInOut", repeat: Infinity }}
+        data-slot="agent-boot-label"
+        style={{ animation: "cc-agent-boot-pulse 1.9s ease-in-out infinite" }}
       >
         {label}
-      </motion.span>
+      </span>
     </div>
   );
 }

@@ -68,9 +68,6 @@ import { ThinkingIndicator } from "./thinking-indicator";
 import { ToolActivityGroup } from "./tool-activity-group";
 import { ToolApprovalCard } from "./tool-approval-card";
 
-/** How long after posting a message its author can still edit / delete it (§15). */
-const EDIT_WINDOW_MS = 5 * 60 * 1000;
-
 /** CSS.escape with a safe fallback for older engines / SSR. */
 function cssEscape(value: string): string {
   if (typeof CSS !== "undefined" && typeof CSS.escape === "function") return CSS.escape(value);
@@ -283,8 +280,9 @@ export function AgentPanel({
     [chat.conversationId],
   );
 
-  // @-mention targets for the composer: the agent (inserts its handle) + active
-  // participants. Empty in private conversations, which disables the picker (§5).
+  // @-mention targets for the composer: the agent (inserts its handle) + the
+  // other active participants — never yourself, there's nothing to notify (§5).
+  // Empty in private conversations, which disables the picker.
   const mentionables = React.useMemo<MentionItem[]>(() => {
     if (!isPublic) return [];
     const agent: MentionItem = {
@@ -294,7 +292,7 @@ export function AgentPanel({
       token: config.collaboration?.agentHandle ?? "agent",
     };
     const people = chat.participants
-      .filter((participant) => participant.state === "active")
+      .filter((participant) => participant.state === "active" && !participant.is_me)
       .map((participant) => ({
         avatarUrl: participant.avatar_url,
         id: participant.user_id,
@@ -340,19 +338,25 @@ export function AgentPanel({
     return () => window.clearTimeout(handle);
   }, [pendingJump, chat.messages, jumpToMessage, consumeJump]);
 
-  // ----- edit / delete own messages, within the edit window (§15) -----
+  // ----- edit / delete own messages (§15) -----
   const myUserId = React.useMemo(
     () => chat.participants.find((participant) => participant.is_me)?.user_id ?? null,
     [chat.participants],
   );
+  /**
+   * Your own messages are editable/deletable — in private chats as well as
+   * public ones, and with no client-side time limit (the backend authorises
+   * this, and it applies none). A private conversation has no participant list,
+   * so there is no `is_me` to compare against: every user message there is
+   * yours. In a public one, the author has to match.
+   */
   const canModifyMessage = React.useCallback(
-    (message: AgentMessage): boolean =>
-      isPublic &&
-      !message.deleted &&
-      message.role === "user" &&
-      !!myUserId &&
-      message.sender?.id === myUserId &&
-      Date.now() - new Date(message.created_at).getTime() < EDIT_WINDOW_MS,
+    (message: AgentMessage): boolean => {
+      if (message.deleted || message.role !== "user") return false;
+      if (message.id.startsWith("optimistic-")) return false; // not stored yet
+      if (!isPublic) return true;
+      return !!myUserId && message.sender?.id === myUserId;
+    },
     [isPublic, myUserId],
   );
   const handleEditMessage = React.useCallback(
@@ -832,13 +836,16 @@ export function AgentPanel({
                           <MessageItem
                             animate={item.key === liveAssistantKey}
                             message={item.message}
-                            onCopyLink={isPublic ? copyMessageLink : undefined}
+                            onCopyLink={copyMessageLink}
                             onDelete={canModifyMessage(item.message) ? handleDeleteMessage : undefined}
                             onEdit={canModifyMessage(item.message) ? handleEditMessage : undefined}
-                            onJumpTo={isPublic ? jumpToMessage : undefined}
-                            onReply={isPublic ? chat.setReplyTo : undefined}
+                            onJumpTo={jumpToMessage}
+                            // Replying is useful on your own history too — quoting an
+                            // older answer to ask about it is a private-chat move as
+                            // much as a public one (§5).
+                            onReply={chat.setReplyTo}
                             onRetry={chat.retryMessage}
-                            replyTo={isPublic ? resolveReply(item.message) : null}
+                            replyTo={resolveReply(item.message)}
                             senderRole={
                               item.message.sender
                                 ? participantsById.get(item.message.sender.id)?.role
@@ -936,6 +943,9 @@ export function AgentPanel({
             className={cn(agentMode && "mx-auto w-full max-w-3xl")}
             disabled={chat.pendingApprovals.length > 0}
             files={files}
+            // Put the caret where the user is about to type: a fresh chat, or a
+            // reply they just picked.
+            focusSignal={`${chat.conversationEpoch}:${chat.replyingTo?.id ?? ""}`}
             mentionables={mentionables}
             onError={setUploadError}
             onPickFiles={uploadEnabled ? addFiles : undefined}

@@ -160,6 +160,21 @@ export interface ConversationParticipant {
   is_me?: boolean;
 }
 
+/**
+ * Someone the caller may @-mention in a public conversation: the audience the
+ * backend resolves from its scope — the sponsor team's members, or the event's
+ * organizers — whether or not they have opened the conversation yet.
+ */
+export interface MentionableUser {
+  user_id: string;
+  name: string;
+  avatar_url?: string | null;
+  role: ParticipantRole;
+  /** False = in the audience but hasn't joined the conversation yet. */
+  is_participant: boolean;
+  is_creator: boolean;
+}
+
 /** The calling user's per-conversation state, from the conversation detail. */
 export interface ConversationMyState {
   role: ParticipantRole;

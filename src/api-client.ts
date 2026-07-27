@@ -11,6 +11,7 @@ import type {
   ConversationMyState,
   ConversationParticipant,
   ConversationSummary,
+  MentionableUser,
   PendingApproval,
   SearchResult,
   SendOptions,
@@ -352,6 +353,12 @@ export class AgentApiClient {
 
   listParticipants(conversationId: string): Promise<{ participants: ConversationParticipant[] }> {
     return this.request(`/agent-mode/conversations/${conversationId}/participants/`);
+  }
+
+  /** Everyone the caller may @-mention here: the conversation's whole audience
+   *  (teammates / event organizers), not only those who have already posted. */
+  listMentionables(conversationId: string): Promise<{ mentionables: MentionableUser[] }> {
+    return this.request(`/agent-mode/conversations/${conversationId}/mentionables/`);
   }
 
   markRead(conversationId: string, seq: number): Promise<Record<string, unknown>> {

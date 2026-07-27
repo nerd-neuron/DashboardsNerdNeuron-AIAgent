@@ -16,6 +16,7 @@ import type {
   ConversationMyState,
   ConversationParticipant,
   CollabConversationSummary,
+  MentionableUser,
   MessageSender,
   PendingApproval,
   SearchResult,
@@ -150,6 +151,19 @@ function isAbort(err: unknown): boolean {
   return err instanceof Error && err.name === "AbortError";
 }
 
+/**
+ * Whether the server looked at the send and refused it outright — a malformed
+ * request, a conversation that's gone, no access. Retrying that on the next
+ * page load would only replay the same error, so it must not stay queued.
+ * Anything else (offline, a 5xx, a throttle, an expired token) is worth another
+ * attempt once the page comes back.
+ */
+function rejectedOutright(err: unknown): boolean {
+  if (!(err instanceof AgentApiError)) return false;
+  if (err.status === 401 || err.status === 408 || err.status === 429) return false;
+  return err.status >= 400 && err.status < 500;
+}
+
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -185,6 +199,14 @@ export interface AgentChatState {
   catchUpSummary: string | null;
   /** Members of the open public conversation (empty for private). */
   participants: ConversationParticipant[];
+  /**
+   * Everyone the caller may @-mention in the open conversation — the audience
+   * the backend resolves from its scope (sponsor teammates / event organizers),
+   * including people who haven't opened it yet. Empty for private conversations
+   * and for backends that predate the endpoint (the picker then falls back to
+   * the participant list).
+   */
+  mentionables: MentionableUser[];
   /** My per-conversation state (read position, draft, flags). */
   myState: ConversationMyState | null;
   /** Users currently typing, by id → display name (public conversations). */
@@ -285,6 +307,7 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
   const [contextMeter, setContextMeter] = React.useState<ContextMeterData | null>(null);
   const [catchUpSummary, setCatchUpSummary] = React.useState<string | null>(null);
   const [participants, setParticipants] = React.useState<ConversationParticipant[]>([]);
+  const [mentionables, setMentionables] = React.useState<MentionableUser[]>([]);
   const [myState, setMyState] = React.useState<ConversationMyState | null>(null);
   const [typingUsers, setTypingUsers] = React.useState<Record<string, string>>({});
   const [realtimeStatus, setRealtimeStatus] = React.useState<
@@ -549,6 +572,28 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
     };
   }, [applyRealtime, baselineSeq, conversationId, isPublic, realtimeEnabled]);
 
+  // Who can be @-mentioned here. Fetched per public conversation (it's the
+  // conversation's audience, not its message history), so a teammate who has
+  // never opened the chat is still offered by the picker.
+  React.useEffect(() => {
+    if (!conversationId || !isPublic) {
+      setMentionables([]);
+      return;
+    }
+    let cancelled = false;
+    client
+      .listMentionables(conversationId)
+      .then((payload) => {
+        if (!cancelled) setMentionables(payload.mentionables ?? []);
+      })
+      .catch(() => {
+        // Pre-collab backend (404) — the panel falls back to the participants.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [client, conversationId, isPublic]);
+
   const streamingEnabled = config.streaming !== false && typeof ReadableStream !== "undefined";
 
   /**
@@ -632,9 +677,13 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
         }
         applyResponse(response);
       } catch (err) {
-        if (isAbort(err)) {
+        if (isAbort(err) || rejectedOutright(err)) {
+          // Aborted on purpose, or the server saw it and refused (a bad request,
+          // a conversation that's gone). Either way there is nothing to resume —
+          // queueing it would just replay the same error on every page load.
           settled = true;
-        } else {
+        }
+        if (!isAbort(err)) {
           // Keep the message visible, flagged failed, so it can be retried (§10).
           setMessages((current) =>
             current.map((m) => (m.id === optimistic.id ? { ...m, failed: true } : m)),
@@ -1119,6 +1168,7 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
     loadOlder,
     loadingOlder,
     markRead,
+    mentionables,
     messages,
     myState,
     newChat,

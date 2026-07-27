@@ -78,6 +78,7 @@ export type {
   DescribeToolCall,
   DocumentBlock,
   DocumentFormat,
+  MentionableUser,
   MessageBlock,
   MessageSender,
   ParticipantRole,

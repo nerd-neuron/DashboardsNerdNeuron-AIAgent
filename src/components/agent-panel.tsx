@@ -291,15 +291,25 @@ export function AgentPanel({
       name: agentName,
       token: config.collaboration?.agentHandle ?? "agent",
     };
-    const people = chat.participants
-      .filter((participant) => participant.state === "active" && !participant.is_me)
-      .map((participant) => ({
-        avatarUrl: participant.avatar_url,
-        id: participant.user_id,
-        name: participant.name,
-      }));
+    // The backend's audience list is the real answer — it includes teammates /
+    // event organizers who can see the conversation but haven't opened it yet,
+    // which is exactly who you want to pull in with an @. Fall back to the
+    // people who have posted when that endpoint isn't there yet.
+    const people = chat.mentionables.length
+      ? chat.mentionables.map((person) => ({
+          avatarUrl: person.avatar_url,
+          id: person.user_id,
+          name: person.name,
+        }))
+      : chat.participants
+          .filter((participant) => participant.state === "active" && !participant.is_me)
+          .map((participant) => ({
+            avatarUrl: participant.avatar_url,
+            id: participant.user_id,
+            name: participant.name,
+          }));
     return [agent, ...people];
-  }, [agentName, chat.participants, config.collaboration?.agentHandle, isPublic]);
+  }, [agentName, chat.mentionables, chat.participants, config.collaboration?.agentHandle, isPublic]);
 
   // ----- read-on-scroll (§7): mark read only once the reader reaches the bottom -----
   const lastSeq = React.useMemo(() => {

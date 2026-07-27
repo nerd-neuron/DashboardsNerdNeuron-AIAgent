@@ -35,6 +35,7 @@ import {
   CornerUpLeftIcon,
   FolderIcon,
   HistoryIcon,
+  LinkIcon,
   LockIcon,
   Maximize2Icon,
   Minimize2Icon,
@@ -61,6 +62,7 @@ import { AgentVisibilityControl } from "./agent-visibility-control";
 import { BootLoader } from "./boot-loader";
 import { ChatScroller } from "./chat-scroller";
 import { ConfirmDialog } from "./confirm-dialog";
+import { CopyButton } from "./copy-button";
 import { FilesTab } from "./files-tab";
 import { MessageItem, type ReplyReference } from "./message-item";
 import { SearchView } from "./search-view";
@@ -80,6 +82,19 @@ function buildMessageLink(conversationId: string | null, message: AgentMessage):
   const url = new URL(window.location.href);
   url.searchParams.set("ccAgentConversation", conversationId);
   url.searchParams.set("ccAgentMessage", message.seq != null ? String(message.seq) : message.id);
+  return url.toString();
+}
+
+/**
+ * A shareable link to the conversation itself (no message anchor) — whoever
+ * opens it lands on the conversation at its latest message. Used by the header's
+ * copy-link action in a public conversation.
+ */
+function buildConversationLink(conversationId: string | null): string | null {
+  if (typeof window === "undefined" || !conversationId) return null;
+  const url = new URL(window.location.href);
+  url.searchParams.set("ccAgentConversation", conversationId);
+  url.searchParams.delete("ccAgentMessage");
   return url.toString();
 }
 
@@ -460,6 +475,9 @@ export function AgentPanel({
       .finally(() => setFilesLoading(false));
   }, [chat]);
 
+  // Recomputed per render so it always carries the page the user is on.
+  const conversationLink = buildConversationLink(chat.conversationId);
+
   const busy = chat.sending || chat.resolvingApprovalId !== null;
   // While the backend folds history into a summary, sending is blocked (typing
   // stays allowed) and the meter can't re-trigger it (design §11).
@@ -528,6 +546,16 @@ export function AgentPanel({
             config={config}
             conversation={chat.currentConversation}
             onSetVisibility={chat.setVisibility}
+          />
+        ) : null}
+        {/* Share the whole conversation (public only) — the recipient lands on
+            it at the latest message. */}
+        {isPublic && conversationLink ? (
+          <CopyButton
+            icon={<LinkIcon />}
+            label="Copy link to this conversation"
+            size="icon-sm"
+            text={conversationLink}
           />
         ) : null}
         {chat.contextMeter && meterActionable(chat.contextMeter) ? (

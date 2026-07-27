@@ -50,6 +50,7 @@ import {
 import { motion } from "motion/react";
 import * as React from "react";
 
+import { buildAgentDeepLink } from "../deep-link";
 import { acceptAttribute, attachmentsEnabled, validateFile, type MediaCapabilities } from "../file-support";
 import { AGENT_MENTION_ID, type MentionItem } from "../mention";
 import { groupMessages, type RenderItem } from "../message-group";
@@ -91,13 +92,7 @@ function buildMessageLink(conversationId: string | null, message: AgentMessage):
  * opens it lands on the conversation at its latest message. Used by the header's
  * copy-link action in a public conversation.
  */
-function buildConversationLink(conversationId: string | null): string | null {
-  if (typeof window === "undefined" || !conversationId) return null;
-  const url = new URL(window.location.href);
-  url.searchParams.set("ccAgentConversation", conversationId);
-  url.searchParams.delete("ccAgentMessage");
-  return url.toString();
-}
+
 
 /** One-line snippet of a message body for reply chips / references. */
 function messageSnippet(message: AgentMessage, max = 80): string {
@@ -479,8 +474,20 @@ export function AgentPanel({
       .finally(() => setFilesLoading(false));
   }, [chat]);
 
+  // Following a mention from anywhere in the panel: the reader may be in
+  // history, files or search when it lands, so drop back to the transcript
+  // before jumping — otherwise the conversation loads behind the list they're
+  // still looking at.
+  const followMention = React.useCallback(
+    (mention: MentionNotification) => {
+      setView("chat");
+      onOpenMention?.(mention);
+    },
+    [onOpenMention],
+  );
+
   // Recomputed per render so it always carries the page the user is on.
-  const conversationLink = buildConversationLink(chat.conversationId);
+  const conversationLink = buildAgentDeepLink(chat.conversationId);
 
   const busy = chat.sending || chat.resolvingApprovalId !== null;
   // While the backend folds history into a summary, sending is blocked (typing
@@ -513,7 +520,7 @@ export function AgentPanel({
         <MentionToasts
           mentions={chat.mentions}
           onDismiss={chat.dismissMention}
-          onOpen={onOpenMention}
+          onOpen={followMention}
         />
       ) : null}
       {dragging && view === "chat" ? (

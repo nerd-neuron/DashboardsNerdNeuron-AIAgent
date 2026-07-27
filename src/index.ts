@@ -6,6 +6,7 @@ export { AgentApiClient, AgentApiError } from "./api-client";
 export { AgentRealtimeClient, type RealtimeStatus } from "./realtime-client";
 export { AgentComposer, type AgentComposerProps } from "./components/agent-composer";
 export { AgentImageLightbox, type AgentImageLightboxProps } from "./components/agent-image-lightbox";
+export { AgentMentionAlerts, type AgentMentionAlertsProps } from "./components/agent-mention-alerts";
 export { AgentPanel, type AgentPanelProps } from "./components/agent-panel";
 export {
   AgentVisibilityControl,
@@ -17,6 +18,7 @@ export { ChatScroller, type ChatScrollerProps } from "./components/chat-scroller
 export { CopyButton, type CopyButtonProps } from "./components/copy-button";
 export { DocumentCard } from "./components/document-card";
 export { FilesTab, type FilesTabProps } from "./components/files-tab";
+export { MentionChip, MentionToasts } from "./components/mention-toast";
 export { MessageItem, type MessageItemProps, type ReplyReference } from "./components/message-item";
 export { SearchView, type SearchViewProps } from "./components/search-view";
 export { TaskChecklist } from "./components/task-checklist";
@@ -24,6 +26,13 @@ export { ThinkingIndicator, type ThinkingIndicatorProps } from "./components/thi
 export { ToolActivityGroup, type ToolActivityGroupProps } from "./components/tool-activity-group";
 export { ToolApprovalCard, type ToolApprovalCardProps } from "./components/tool-approval-card";
 export { defineAgentConfig } from "./config";
+export {
+  type AgentDeepLink,
+  buildAgentDeepLink,
+  readAgentDeepLink,
+  stripAgentDeepLink,
+  writeAgentDeepLink,
+} from "./deep-link";
 export {
   acceptAttribute,
   acceptedExtensions,
@@ -50,6 +59,7 @@ export {
   type MentionItem,
   mentionInitials,
 } from "./mention";
+export { useAgentMentions, type AgentMentionsState, type UseAgentMentionsOptions } from "./use-agent-mentions";
 export { useAlwaysApprove, type AlwaysApproveStore } from "./use-always-approve";
 export { useComposerDraft, type ComposerDraft } from "./use-composer-draft";
 export { useSmoothText } from "./use-smooth-text";

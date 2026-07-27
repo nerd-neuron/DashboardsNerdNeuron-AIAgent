@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { SparklesIcon } from "lucide-react";
 import * as React from "react";
 
+import { readAgentDeepLink, stripAgentDeepLink } from "../deep-link";
 import type { AgentConfig, AgentMessage, MentionNotification } from "../types";
 import { useAgentChat } from "../use-agent-chat";
 import { useAlwaysApprove } from "../use-always-approve";
@@ -27,33 +28,6 @@ export interface AgentWidgetProps {
    *   the agent can drive the main view alongside the chat.
    */
   presentation?: "floating" | "docked";
-}
-
-/** Query params of a shared message link (written by the panel's copy-link
- *  action and by the backend's mention emails). */
-const DEEP_LINK_CONVERSATION = "ccAgentConversation";
-const DEEP_LINK_MESSAGE = "ccAgentMessage";
-
-/** A link pointing at one message: `?ccAgentConversation=<id>&ccAgentMessage=<seq|id>`. */
-function readDeepLink(): { conversationId: string; messageId?: string; seq?: number } | null {
-  if (typeof window === "undefined") return null;
-  const params = new URLSearchParams(window.location.search);
-  const conversationId = params.get(DEEP_LINK_CONVERSATION);
-  if (!conversationId) return null;
-  const anchor = params.get(DEEP_LINK_MESSAGE);
-  if (anchor && /^\d+$/.test(anchor)) return { conversationId, seq: Number(anchor) };
-  return { conversationId, messageId: anchor ?? undefined };
-}
-
-/** Drop the link's params from the address bar once followed, so a refresh (or a
- *  bookmark) doesn't yank the reader back to the same message forever. */
-function stripDeepLink(): void {
-  if (typeof window === "undefined" || !window.history?.replaceState) return;
-  const url = new URL(window.location.href);
-  if (!url.searchParams.has(DEEP_LINK_CONVERSATION)) return;
-  url.searchParams.delete(DEEP_LINK_CONVERSATION);
-  url.searchParams.delete(DEEP_LINK_MESSAGE);
-  window.history.replaceState(window.history.state, "", url.toString());
 }
 
 /**
@@ -155,7 +129,7 @@ export function AgentWidget({
     // there the moment they dock — we just never auto-open them (the host
     // owns the open state).
     const loadsHistory = (!isControlled || isDocked) && behavior.openLastConversation !== false;
-    const deepLink = readDeepLink();
+    const deepLink = readAgentDeepLink();
     let cancelled = false;
     void (async () => {
       if (deepLink) {
@@ -164,7 +138,7 @@ export function AgentWidget({
         // initial state, so server and client render the same first pass.)
         setBootstrapDone(false);
         // Consume the params first so a later reload doesn't jump again.
-        stripDeepLink();
+        stripAgentDeepLink();
         void chat.refreshConversations();
         await chat.openConversation(deepLink.conversationId, {
           jumpToMessageId: deepLink.messageId,
@@ -379,7 +353,12 @@ export function AgentWidget({
                   {workLabel}
                 </StatusChip>
               ) : newestMention ? (
-                <MentionChip key={newestMention.id} mention={newestMention} onOpen={openMention} />
+                <MentionChip
+                  key={newestMention.id}
+                  mention={newestMention}
+                  onDismiss={chat.dismissMention}
+                  onOpen={openMention}
+                />
               ) : unreadSummary ? (
                 <motion.button
                   animate={{ opacity: 1, y: 0, scale: 1 }}

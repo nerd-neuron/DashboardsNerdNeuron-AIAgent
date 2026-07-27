@@ -110,12 +110,41 @@ Consumers can also import the full typed surface for their own tooling:
 import type { AgentModePaths, AgentModeComponents, AgentModeOperations } from "@cntyclub/agent-react";
 ```
 
+## Mentions when the agent is closed
+
+`AgentWidget` announces "X mentioned you" itself — a toast over the panel while it's
+open, a chip above its own launcher while it's closed. An app that renders its **own**
+launcher and mounts the agent only while it's open (both dashboards do) has nothing
+running in the closed state, so mount the standalone watcher next to that launcher:
+
+```tsx
+"use client";
+import { AgentMentionAlerts } from "@cntyclub/agent-react";
+
+export function DashboardAgentLauncher() {
+  const { open, setOpen } = useAgentDock();
+  return (
+    <>
+      <AgentMentionAlerts config={config} hidden={open} onOpen={() => setOpen(true)} />
+      {!open ? <button onClick={() => setOpen(true)}>…</button> : null}
+    </>
+  );
+}
+```
+
+It writes the mention's conversation/message into the URL before calling `onOpen`, so a
+widget that mounts on open follows the link and lands on the message. Dismissals are
+shared with the panel, so nothing is announced twice.
+
 ## Exports
 
 - `AgentWidget` — the complete widget (launcher + popup + fullscreen Agent Mode).
 - `AgentPanel` — just the chat surface, for custom shells.
+- `AgentMentionAlerts` — mention chips above a host app's own launcher (closed state).
 - `useAgentChat(config)` — headless chat state (messages, approvals, conversations).
+- `useAgentMentions(config)` — headless unread-@-mention watcher.
 - `AgentApiClient` — low-level API client.
+- `buildAgentDeepLink` / `writeAgentDeepLink` — links that open one conversation/message.
 - `defineAgentConfig`, plus all public types.
 
 ## Development

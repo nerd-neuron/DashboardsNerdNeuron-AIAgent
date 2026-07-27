@@ -502,7 +502,7 @@ export interface AgentConfig {
     listEvents?: () => Promise<{ id: string; title: string }[]>;
     /**
      * How often (ms) to check for @-mentions of the user, which drive the in-app
-     * notification. Default 30000; set 0 to switch the check off entirely.
+     * notification. Default 20000; set 0 to switch the check off entirely.
      */
     mentionPollMs?: number;
   };

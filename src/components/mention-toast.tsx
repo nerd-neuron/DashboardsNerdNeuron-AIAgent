@@ -16,12 +16,13 @@ function initials(name: string): string {
 }
 
 /**
- * "X mentioned you" — announced inside the open panel, over the transcript.
+ * "X mentioned you" — announced inside the open panel, dropping in from the top.
  *
- * Clicking it opens the conversation the mention lives in and lands on the
- * message itself, so being called into a thread is one tap away from reading it.
- * It leaves on its own after a few seconds; the ✕ dismisses it immediately. Only
- * the newest couple are shown, so a burst can't bury the chat.
+ * It renders above every view (chat, history, files, search), because a mention
+ * lands wherever the reader happens to be. Clicking it opens the conversation
+ * the mention lives in and lands on the message itself. It leaves on its own
+ * after a few seconds; the ✕ dismisses it immediately. Only the newest couple
+ * are shown, so a burst can't bury the chat.
  */
 export function MentionToasts({
   className,
@@ -40,7 +41,7 @@ export function MentionToasts({
       className={cn(
         // Sits just under the panel header (which is ~3.5rem tall) so it reads as
         // a notification dropping into the conversation, not over the controls.
-        "pointer-events-none absolute inset-x-0 top-14 z-30 flex flex-col items-center gap-1.5 px-3",
+        "pointer-events-none absolute inset-x-0 top-14 z-40 flex flex-col items-center gap-1.5 px-3",
         className,
       )}
     >
@@ -72,10 +73,10 @@ function MentionToast({
     <motion.div
       animate={{ opacity: 1, scale: 1, y: 0 }}
       className="pointer-events-auto w-full max-w-md overflow-hidden rounded-xl border border-border bg-popover shadow-lg"
-      exit={{ opacity: 0, scale: 0.96, y: -8 }}
-      initial={{ opacity: 0, scale: 0.96, y: -8 }}
+      exit={{ opacity: 0, scale: 0.96, y: -12 }}
+      initial={{ opacity: 0, scale: 0.96, y: -12 }}
       layout
-      transition={{ duration: 0.18, ease: "easeOut" }}
+      transition={{ damping: 26, stiffness: 320, type: "spring" }}
     >
       <div className="flex items-start gap-2 p-2.5">
         <button
@@ -106,7 +107,7 @@ function MentionToast({
         </button>
         <button
           aria-label="Dismiss"
-          className="shrink-0 rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+          className="shrink-0 cursor-pointer rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
           onClick={() => onDismiss(mention.id)}
           type="button"
         >
@@ -118,37 +119,55 @@ function MentionToast({
 }
 
 /**
- * The same news, for a closed widget: a compact chip above the launcher so the
- * mention is readable without opening anything. Clicking opens the widget on the
- * mentioned message.
+ * The same news, for a closed widget: a deliberately small chip that tucks in
+ * above the launcher, wide enough to read who called you and roughly why —
+ * and no wider. Clicking opens the widget on the mentioned message.
  */
 export function MentionChip({
   mention,
+  onDismiss,
   onOpen,
 }: {
   mention: MentionNotification;
+  onDismiss?: (mentionId: string) => void;
   onOpen: (mention: MentionNotification) => void;
 }) {
   const name = mention.sender?.name || "Someone";
   return (
-    <motion.button
+    <motion.div
       animate={{ opacity: 1, scale: 1, y: 0 }}
-      className="flex max-w-72 items-start gap-1.5 rounded-2xl border border-border bg-card px-2.5 py-1.5 text-left shadow-sm"
+      className="group flex w-fit max-w-52 items-center gap-1.5 rounded-full border border-border bg-card py-1 pr-1 pl-2 shadow-sm"
       exit={{ opacity: 0, scale: 0.9, y: 6 }}
       initial={{ opacity: 0, scale: 0.9, y: 6 }}
       key={mention.id}
       layout
-      onClick={() => onOpen(mention)}
       transition={{ duration: 0.18 }}
-      type="button"
     >
-      <span className="mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
-        <AtSignIcon className="size-2.5" />
-      </span>
-      <span className="min-w-0">
-        <span className="block truncate font-medium text-secondary-foreground text-xs">{name} mentioned you</span>
-        <span className="line-clamp-2 block text-muted-foreground text-[11px]">{mention.snippet}</span>
-      </span>
-    </motion.button>
+      <button
+        className="flex min-w-0 cursor-pointer items-center gap-1.5 text-left"
+        onClick={() => onOpen(mention)}
+        type="button"
+      >
+        <span className="flex size-4 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
+          <AtSignIcon className="size-2.5" />
+        </span>
+        <span className="min-w-0 truncate font-medium text-[11px] text-secondary-foreground leading-tight">
+          <span className="font-semibold">{name}</span>
+          <span className="text-muted-foreground"> mentioned you</span>
+        </span>
+      </button>
+      {onDismiss ? (
+        <button
+          aria-label="Dismiss"
+          className="shrink-0 cursor-pointer rounded-full p-0.5 text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
+          onClick={() => onDismiss(mention.id)}
+          type="button"
+        >
+          <XIcon className="size-3" />
+        </button>
+      ) : (
+        <span className="w-0.5" />
+      )}
+    </motion.div>
   );
 }

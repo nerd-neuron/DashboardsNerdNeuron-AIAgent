@@ -3,6 +3,7 @@
 import * as React from "react";
 
 import { AgentApiClient, AgentApiError } from "./api-client";
+import { dismissedMentions, dismissMentionId, onMentionDismissed } from "./mention-dismissals";
 import { clearOutbox, patchOutbox, readOutbox, writeOutbox } from "./outbox";
 import { AgentRealtimeClient } from "./realtime-client";
 import type {
@@ -296,6 +297,7 @@ export interface AgentChatActions {
  */
 export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatActions {
   const client = React.useMemo(() => new AgentApiClient(config), [config]);
+  const clientId = config.clientId;
   // Latest config without re-subscribing the realtime socket every render.
   const configRef = React.useRef(config);
   configRef.current = config;
@@ -327,7 +329,6 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
   // Mentions the user has already been shown and waved away this session. The
   // server still considers them unread (reading the conversation is what clears
   // them), but re-announcing one they dismissed would be nagging.
-  const dismissedMentionsRef = React.useRef<Set<string>>(new Set());
   const [myState, setMyState] = React.useState<ConversationMyState | null>(null);
   const [typingUsers, setTypingUsers] = React.useState<Record<string, string>>({});
   const [realtimeStatus, setRealtimeStatus] = React.useState<
@@ -619,22 +620,45 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
   // has never opened (so there's no socket for it), and it must survive a reload
   // — both of which a poll of the server's own unread state handles.
   const refreshMentions = React.useCallback(async () => {
-    if (!collabCapableRef.current && conversationId == null) return;
     try {
       const { mentions: rows } = await client.listMentions(20);
-      setMentions((rows ?? []).filter((row) => !dismissedMentionsRef.current.has(row.id)));
+      const dismissed = dismissedMentions(clientId);
+      setMentions((rows ?? []).filter((row) => !dismissed.has(row.id)));
     } catch {
       // Pre-collab backend (404) or offline — no notifications, no noise.
     }
-  }, [client, conversationId]);
+  }, [client, clientId]);
 
-  const mentionPollMs = config.collaboration?.mentionPollMs ?? 30_000;
+  const mentionPollMs = config.collaboration?.mentionPollMs ?? 20_000;
   React.useEffect(() => {
     if (config.collaboration?.enabled === false || mentionPollMs <= 0) return;
     void refreshMentions();
     const timer = setInterval(() => void refreshMentions(), mentionPollMs);
-    return () => clearInterval(timer);
+    // Coming back to the tab re-checks at once: a mention that landed while the
+    // reader was elsewhere should be waiting for them, not a poll away.
+    const onFocus = () => {
+      if (typeof document === "undefined" || !document.hidden) void refreshMentions();
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onFocus);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onFocus);
+    };
   }, [config.collaboration?.enabled, mentionPollMs, refreshMentions]);
+
+  // Dismissed in another instance (the launcher-side alerts) — drop it here too.
+  React.useEffect(
+    () =>
+      onMentionDismissed(() =>
+        setMentions((current) => {
+          const dismissed = dismissedMentions(clientId);
+          return current.filter((mention) => !dismissed.has(mention.id));
+        }),
+      ),
+    [clientId],
+  );
 
   // Reading a conversation clears its mentions server-side; reflect that at once
   // instead of waiting for the next poll.
@@ -642,10 +666,13 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
     setMentions((current) => current.filter((mention) => mention.conversation_id !== id));
   }, []);
 
-  const dismissMention = React.useCallback((mentionId: string) => {
-    dismissedMentionsRef.current.add(mentionId);
-    setMentions((current) => current.filter((mention) => mention.id !== mentionId));
-  }, []);
+  const dismissMention = React.useCallback(
+    (mentionId: string) => {
+      dismissMentionId(clientId, mentionId);
+      setMentions((current) => current.filter((mention) => mention.id !== mentionId));
+    },
+    [clientId],
+  );
 
   const streamingEnabled = config.streaming !== false && typeof ReadableStream !== "undefined";
 

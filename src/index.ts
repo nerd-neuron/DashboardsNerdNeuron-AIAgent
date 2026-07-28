@@ -19,7 +19,7 @@ export { CopyButton, type CopyButtonProps } from "./components/copy-button";
 export { DocumentCard } from "./components/document-card";
 export { FilesTab, type FilesTabProps } from "./components/files-tab";
 export { MentionChip, MentionToasts } from "./components/mention-toast";
-export { ReactionPicker, ReactionPills, ReadReceipts } from "./components/message-reactions";
+export { ReactionPicker, ReactionPills, ReactionsDialog, ReadReceipts } from "./components/message-reactions";
 export { MessageItem, type MessageItemProps, type ReplyReference } from "./components/message-item";
 export { SearchView, type SearchViewProps } from "./components/search-view";
 export { TaskChecklist } from "./components/task-checklist";

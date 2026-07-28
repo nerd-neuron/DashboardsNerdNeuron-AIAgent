@@ -99,6 +99,8 @@ export interface AgentMessage
   original_content?: string | null;
   /** True when tombstoned — render as "message deleted" (collab). */
   deleted?: boolean;
+  /** Emoji left on this message by readers (public conversations only). */
+  reactions?: MessageReaction[];
   /**
    * Client-only (never on the wire): stable render key carried over when an
    * optimistic/streaming placeholder is swapped for its persisted server
@@ -155,6 +157,8 @@ export interface ConversationParticipant {
   state: "active" | "left";
   is_creator: boolean;
   joined_seq: number;
+  /** The last sequence this person has read — drives the "seen by" avatars. */
+  last_read_seq?: number;
   /** True for the requesting user — lets the client exclude own messages from
    *  unread/notifications without a separate /me call (backend may omit). */
   is_me?: boolean;
@@ -183,6 +187,10 @@ export interface MentionableUser {
  */
 export interface MentionNotification {
   id: string;
+  /** What happened: someone named you, or reacted to something you wrote. */
+  kind?: "mention" | "reaction";
+  /** The emoji, for `kind: "reaction"`. */
+  emoji?: string;
   conversation_id: string;
   conversation_title: string;
   message_id: string;
@@ -191,6 +199,19 @@ export interface MentionNotification {
   snippet: string;
   sender?: MessageSender | null;
   created_at: string;
+}
+
+/** The six emoji a reader may leave on a message (shared conversations only). */
+export const REACTION_EMOJI = ["❤️", "👍", "✌️", "✅", "😁", "👎"] as const;
+export type ReactionEmoji = (typeof REACTION_EMOJI)[number];
+
+/** Everyone who left one emoji on one message. */
+export interface MessageReaction {
+  emoji: string;
+  count: number;
+  /** Whether the reader is one of them (clicking again takes it back). */
+  me: boolean;
+  users: { id: string; name: string; avatar_url?: string | null }[];
 }
 
 /** The calling user's per-conversation state, from the conversation detail. */
@@ -288,6 +309,17 @@ export type AgentRealtimeEvent =
   | { type: "approval_state"; call_id: string; state: string; user_id?: string | null }
   | { type: "summary_created"; up_to_seq: number; version: number }
   | { type: "sync"; messages: AgentMessage[]; last_seq: number }
+  | { type: "reactions"; message_id: string; reactions: MessageReaction[] }
+  | {
+      type: "reaction_notice";
+      message_id: string;
+      message_seq?: number | null;
+      emoji: string;
+      /** Whose message it was — only that reader is notified. */
+      for_user_id: string;
+      by?: { id: string; name: string } | null;
+    }
+  | { type: "read_state"; user_id: string; seq: number; name?: string; avatar_url?: string | null }
   | { type: "pong" };
 
 /** Fired after a write tool the agent ran completes successfully. */

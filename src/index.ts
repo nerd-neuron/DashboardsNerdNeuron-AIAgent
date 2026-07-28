@@ -19,6 +19,7 @@ export { CopyButton, type CopyButtonProps } from "./components/copy-button";
 export { DocumentCard } from "./components/document-card";
 export { FilesTab, type FilesTabProps } from "./components/files-tab";
 export { MentionChip, MentionToasts } from "./components/mention-toast";
+export { ReactionPicker, ReactionPills, ReadReceipts } from "./components/message-reactions";
 export { MessageItem, type MessageItemProps, type ReplyReference } from "./components/message-item";
 export { SearchView, type SearchViewProps } from "./components/search-view";
 export { TaskChecklist } from "./components/task-checklist";
@@ -59,6 +60,7 @@ export {
   type MentionItem,
   mentionInitials,
 } from "./mention";
+export { REACTION_EMOJI, type MessageReaction, type ReactionEmoji } from "./types";
 export { useAgentMentions, type AgentMentionsState, type UseAgentMentionsOptions } from "./use-agent-mentions";
 export { useAlwaysApprove, type AlwaysApproveStore } from "./use-always-approve";
 export { useComposerDraft, type ComposerDraft } from "./use-composer-draft";

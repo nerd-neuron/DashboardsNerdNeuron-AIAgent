@@ -19,6 +19,7 @@ import type {
   CollabConversationSummary,
   MentionableUser,
   MentionNotification,
+  MessageReaction,
   MessageSender,
   PendingApproval,
   SearchResult,
@@ -109,6 +110,37 @@ function mergeMessages(current: AgentMessage[], incoming: AgentMessage[]): Agent
     return sa - sb;
   });
   return merged;
+}
+
+/** Optimistic add/remove of my own emoji, so the pill reacts to the tap. */
+function toggleReactionLocally(
+  reactions: MessageReaction[] | undefined,
+  emoji: string,
+  myUserId: string | null,
+): MessageReaction[] {
+  const current = reactions ?? [];
+  const existing = current.find((entry) => entry.emoji === emoji);
+  if (existing?.me) {
+    const next = current
+      .map((entry) =>
+        entry.emoji === emoji
+          ? {
+              ...entry,
+              count: Math.max(0, entry.count - 1),
+              me: false,
+              users: entry.users.filter((user) => user.id !== myUserId),
+            }
+          : entry,
+      )
+      .filter((entry) => entry.count > 0);
+    return next;
+  }
+  if (existing) {
+    return current.map((entry) =>
+      entry.emoji === emoji ? { ...entry, count: entry.count + 1, me: true } : entry,
+    );
+  }
+  return [...current, { count: 1, emoji, me: true, users: [] }];
 }
 
 /** What came back from a visibility change — a refusal carries the reason. */
@@ -292,6 +324,8 @@ export interface AgentChatActions {
   setMuted: (muted: boolean) => Promise<void>;
   /** Clear a pending jump once the panel has scrolled to + flashed it. */
   consumeJump: () => void;
+  /** Add or take back one emoji on a message (shared conversations only). */
+  react: (messageId: string, emoji: string) => Promise<void>;
   /** Stop announcing one mention (the user saw it and waved it away). */
   dismissMention: (mentionId: string) => void;
   /** Re-check for unread @-mentions now (the poll does this on its own). */
@@ -338,6 +372,13 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
   // server still considers them unread (reading the conversation is what clears
   // them), but re-announcing one they dismissed would be nagging.
   const [myState, setMyState] = React.useState<ConversationMyState | null>(null);
+  // Latest values the realtime handler needs without being re-created (and
+  // re-subscribing the socket) on every change.
+  const clientIdRef = React.useRef(clientId);
+  clientIdRef.current = clientId;
+  const conversationIdRef = React.useRef<string | null>(null);
+  const currentConversationRef = React.useRef<CurrentConversation | null>(null);
+  const myUserIdRef = React.useRef<string | null>(null);
   const [typingUsers, setTypingUsers] = React.useState<Record<string, string>>({});
   const [realtimeStatus, setRealtimeStatus] = React.useState<
     "connecting" | "open" | "closed" | "idle"
@@ -538,6 +579,10 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
 
   // Apply one realtime (WebSocket) event to state. Best-effort: it only augments
   // what the HTTP/SSE path already maintains, and only runs for public conversations.
+  conversationIdRef.current = conversationId;
+  currentConversationRef.current = currentConversation;
+  myUserIdRef.current = participants.find((participant) => participant.is_me)?.user_id ?? null;
+
   const applyRealtime = React.useCallback((event: AgentRealtimeEvent) => {
     switch (event.type) {
       case "sync":
@@ -573,6 +618,49 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
       case "visibility_changed":
         setCurrentConversation((current) =>
           current ? { ...current, visibility: event.visibility } : current,
+        );
+        break;
+      case "reactions":
+        // The server sends the whole set for that message, so every reader
+        // converges on the same counts no matter what order things arrived in.
+        setMessages((current) =>
+          current.map((message) =>
+            message.id === event.message_id ? { ...message, reactions: event.reactions ?? [] } : message,
+          ),
+        );
+        break;
+      case "reaction_notice": {
+        // Everyone in the room hears it; only the person whose message it was
+        // is told about it.
+        const mine = myUserIdRef.current;
+        if (!mine || event.for_user_id !== mine) break;
+        const notice: MentionNotification = {
+          id: `reaction:${event.message_id}:${event.by?.id ?? ""}:${event.emoji}`,
+          kind: "reaction",
+          emoji: event.emoji,
+          conversation_id: String(conversationIdRef.current ?? ""),
+          conversation_title: currentConversationRef.current?.title ?? "",
+          message_id: event.message_id,
+          message_seq: event.message_seq ?? null,
+          snippet: "",
+          sender: event.by ? { id: event.by.id, name: event.by.name } : null,
+          created_at: new Date().toISOString(),
+        };
+        setMentions((current) =>
+          dismissedMentions(clientIdRef.current).has(notice.id) || current.some((row) => row.id === notice.id)
+            ? current
+            : [notice, ...current],
+        );
+        break;
+      }
+      case "read_state":
+        // Someone caught up — move their "seen" marker (design §7).
+        setParticipants((current) =>
+          current.map((participant) =>
+            participant.user_id === event.user_id
+              ? { ...participant, last_read_seq: Math.max(participant.last_read_seq ?? 0, event.seq) }
+              : participant,
+          ),
         );
         break;
     }
@@ -673,6 +761,46 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
   const dropMentionsFor = React.useCallback((id: string) => {
     setMentions((current) => current.filter((mention) => mention.conversation_id !== id));
   }, []);
+
+  /**
+   * Toggle one emoji on one message. Applied locally first — a reaction should
+   * feel instant — then reconciled with the server's authoritative set, which
+   * also reaches everyone else over the socket.
+   */
+  const react = React.useCallback(
+    async (messageId: string, emoji: string) => {
+      const id = conversationIdRef.current;
+      if (!id) return;
+      const mine = myUserIdRef.current;
+      setMessages((current) =>
+        current.map((message) =>
+          message.id === messageId
+            ? { ...message, reactions: toggleReactionLocally(message.reactions, emoji, mine) }
+            : message,
+        ),
+      );
+      try {
+        const res = await client.reactToMessage(id, messageId, emoji);
+        if (res.reactions) {
+          setMessages((current) =>
+            current.map((message) =>
+              message.id === messageId ? { ...message, reactions: res.reactions } : message,
+            ),
+          );
+        }
+      } catch (err) {
+        // Put it back the way it was; a failed reaction is not worth a banner.
+        setMessages((current) =>
+          current.map((message) =>
+            message.id === messageId
+              ? { ...message, reactions: toggleReactionLocally(message.reactions, emoji, mine) }
+              : message,
+          ),
+        );
+      }
+    },
+    [client],
+  );
 
   const dismissMention = React.useCallback(
     (mentionId: string) => {
@@ -1279,6 +1407,7 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
     markRead,
     mentionables,
     mentions,
+    react,
     messages,
     myState,
     newChat,

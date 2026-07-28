@@ -10,6 +10,15 @@ import type { MentionNotification } from "../types";
 /** How long a mention announces itself before sliding away on its own. */
 const AUTO_DISMISS_MS = 9000;
 
+/** How a notice reads: someone named you, or reacted to what you wrote. */
+function noticeText(mention: MentionNotification): { headline: string; badge: string } {
+  const name = mention.sender?.name || "Someone";
+  if (mention.kind === "reaction") {
+    return { badge: mention.emoji || "❤️", headline: `${name} reacted ${mention.emoji ?? ""} to your message` };
+  }
+  return { badge: "", headline: `${name} mentioned you` };
+}
+
 function initials(name: string): string {
   const parts = name.trim().split(/\s+/).slice(0, 2);
   return parts.map((part) => part[0]?.toUpperCase() ?? "").join("") || "@";
@@ -69,6 +78,7 @@ function MentionToast({
   }, [mention.id, onDismiss]);
 
   const name = mention.sender?.name || "Someone";
+  const { badge, headline } = noticeText(mention);
   return (
     <motion.div
       animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -91,18 +101,25 @@ function MentionToast({
               ) : null}
               <AvatarFallback className="text-[10px]">{initials(name)}</AvatarFallback>
             </Avatar>
-            <span className="-right-1 -bottom-1 absolute flex size-3.5 items-center justify-center rounded-full bg-primary text-primary-foreground">
-              <AtSignIcon className="size-2.5" />
+            <span
+              className={cn(
+                "-right-1 -bottom-1 absolute flex size-3.5 items-center justify-center rounded-full",
+                badge ? "bg-background text-[9px] leading-none" : "bg-primary text-primary-foreground",
+              )}
+            >
+              {badge ? badge : <AtSignIcon className="size-2.5" />}
             </span>
           </span>
           <span className="min-w-0 flex-1">
             <span className="block truncate font-medium text-sm">
-              {name} mentioned you
+              {headline}
               {mention.conversation_title ? (
                 <span className="font-normal text-muted-foreground"> · {mention.conversation_title}</span>
               ) : null}
             </span>
-            <span className="mt-0.5 line-clamp-2 block text-muted-foreground text-xs">{mention.snippet}</span>
+            {mention.snippet ? (
+              <span className="mt-0.5 line-clamp-2 block text-muted-foreground text-xs">{mention.snippet}</span>
+            ) : null}
           </span>
         </button>
         <button
@@ -133,6 +150,7 @@ export function MentionChip({
   onOpen: (mention: MentionNotification) => void;
 }) {
   const name = mention.sender?.name || "Someone";
+  const reaction = mention.kind === "reaction";
   return (
     <motion.div
       animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -148,12 +166,16 @@ export function MentionChip({
         onClick={() => onOpen(mention)}
         type="button"
       >
-        <span className="flex size-4 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
-          <AtSignIcon className="size-2.5" />
-        </span>
+        {reaction ? (
+          <span className="shrink-0 text-[11px] leading-none">{mention.emoji || "❤️"}</span>
+        ) : (
+          <span className="flex size-4 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
+            <AtSignIcon className="size-2.5" />
+          </span>
+        )}
         <span className="min-w-0 truncate font-medium text-[11px] text-secondary-foreground leading-tight">
           <span className="font-semibold">{name}</span>
-          <span className="text-muted-foreground"> mentioned you</span>
+          <span className="text-muted-foreground">{reaction ? " reacted to your message" : " mentioned you"}</span>
         </span>
       </button>
       {onDismiss ? (

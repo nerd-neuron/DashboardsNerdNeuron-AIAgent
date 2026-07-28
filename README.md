@@ -136,6 +136,18 @@ It writes the mention's conversation/message into the URL before calling `onOpen
 widget that mounts on open follows the link and lands on the message. Dismissals are
 shared with the panel, so nothing is announced twice.
 
+## Reactions, read receipts
+
+In a **public** conversation every message can be reacted to — the assistant's
+answers included, and the assistant is never told about it (reactions never enter
+the LLM context). Six emoji, fixed: ❤️ 👍 ✌️ ✅ 😁 👎. The author is notified the
+same way a mention notifies them, in the panel and above a closed launcher.
+Private conversations have no reactions.
+
+"Seen by" avatars sit beside the timestamp of the newest message each participant
+has read — never under a reader's own message, capped with a "+N", and always on
+the timestamp's line.
+
 ## Exports
 
 - `AgentWidget` — the complete widget (launcher + popup + fullscreen Agent Mode).

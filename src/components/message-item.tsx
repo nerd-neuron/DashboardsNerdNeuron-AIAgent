@@ -25,6 +25,7 @@ import { useSmoothText } from "../use-smooth-text";
 import { AgentImageLightbox } from "./agent-image-lightbox";
 import { ConfirmDialog } from "./confirm-dialog";
 import { CopyButton } from "./copy-button";
+import { ReactionPicker, ReactionPills, ReadReceipts } from "./message-reactions";
 
 const isImageAttachment = (format: string) => IMAGE_ACCEPT.includes(`.${format.toLowerCase()}`);
 
@@ -57,6 +58,12 @@ export interface MessageItemProps {
   onDelete?: (message: AgentMessage) => void;
   /** Retry a failed send. */
   onRetry?: (message: AgentMessage) => void;
+  /** Add or take back an emoji (shared conversations only; omitted = no reacting). */
+  onReact?: (message: AgentMessage, emoji: string) => void;
+  /** People who have read this far — drawn beside the clock (design §7). */
+  readers?: { id: string; name: string; avatar_url?: string | null }[];
+  /** Whether this bubble is the reader's own message (colours it differently). */
+  isMine?: boolean;
 }
 
 function initials(name: string): string {
@@ -118,6 +125,7 @@ function MessageActions({
   onCopyLink,
   onDelete,
   onEdit,
+  onReact,
   onReply,
   text,
 }: {
@@ -126,6 +134,7 @@ function MessageActions({
   onCopyLink?: (m: AgentMessage) => void;
   onDelete?: () => void;
   onEdit?: () => void;
+  onReact?: (emoji: string) => void;
   onReply?: (m: AgentMessage) => void;
   text?: string;
 }) {
@@ -146,7 +155,7 @@ function MessageActions({
     linkTimer.current = setTimeout(() => setLinkCopied(false), 1500);
   }, [message, onCopyLink]);
 
-  if (!onReply && !onCopyLink && !onEdit && !onDelete && !text) return null;
+  if (!onReply && !onCopyLink && !onEdit && !onDelete && !onReact && !text) return null;
   return (
     <div
       className={cn(
@@ -155,6 +164,7 @@ function MessageActions({
         align === "end" && "justify-end",
       )}
     >
+      {onReact ? <ReactionPicker align={align} onReact={onReact} /> : null}
       {onReply ? (
         <Tooltip>
           <TooltipTrigger
@@ -241,14 +251,16 @@ function MessageMeta({
   edited,
   iso,
   originalContent,
+  readers,
 }: {
   align: "start" | "end";
   edited?: boolean;
   iso?: string;
   originalContent?: string | null;
+  readers?: { id: string; name: string; avatar_url?: string | null }[];
 }) {
   const clock = messageClock(iso);
-  if (!clock && !edited) return null;
+  if (!clock && !edited && !readers?.length) return null;
   return (
     <div
       className={cn(
@@ -281,7 +293,14 @@ function MessageMeta({
           <span>edited</span>
         )
       ) : null}
-      {clock ? <time dateTime={iso}>{clock}</time> : null}
+      {/* Faces sit LEFT of the clock and never wrap — the timestamp stays put
+          however many people have read it (design §7). */}
+      {readers?.length ? <ReadReceipts readers={readers} /> : null}
+      {clock ? (
+        <time className="shrink-0" dateTime={iso}>
+          {clock}
+        </time>
+      ) : null}
     </div>
   );
 }
@@ -298,13 +317,16 @@ function MessageMeta({
  */
 export function MessageItem({
   animate = false,
+  isMine = false,
   message,
   onCopyLink,
   onDelete,
   onEdit,
   onJumpTo,
+  onReact,
   onReply,
   onRetry,
+  readers,
   replyTo,
   senderRole,
   showIdentity = false,
@@ -332,6 +354,9 @@ export function MessageItem({
         <div className={cn("text-muted-foreground text-xs italic", message.role === "user" && "text-right")}>
           This message was deleted
         </div>
+        {/* The time stays — a gap in a conversation is easier to follow when you
+            can still see when the thing that was said, was said. */}
+        <MessageMeta align={message.role === "user" ? "end" : "start"} iso={message.created_at} readers={readers} />
       </ChatMessage>
     );
   }
@@ -426,7 +451,15 @@ export function MessageItem({
           <>
             {message.content ? (
               <ChatMessageBubble
-                className={cn("whitespace-pre-wrap", message.failed && "opacity-70 ring-1 ring-destructive/50")}
+                className={cn(
+                  "whitespace-pre-wrap",
+                  // Three voices, three surfaces: your own words in ink (black on
+                  // light, white on dark — the kit's `primary`), a colleague's in
+                  // the Country Club gold, the assistant's in plain grey. Nobody
+                  // has to read a name to know who is talking (design §5).
+                  !isMine && showIdentity && "border border-brand/30 bg-brand/15 text-foreground shadow-none",
+                  message.failed && "opacity-70 ring-1 ring-destructive/50",
+                )}
                 from="user"
               >
                 {message.content}
@@ -446,11 +479,17 @@ export function MessageItem({
                 ) : null}
               </div>
             ) : null}
+            <ReactionPills
+              align="end"
+              onReact={onReact ? (emoji) => onReact(message, emoji) : undefined}
+              reactions={message.reactions ?? []}
+            />
             <MessageMeta
               align="end"
               edited={message.edited}
               iso={message.created_at}
               originalContent={message.original_content}
+              readers={readers}
             />
             <MessageActions
               align="end"
@@ -458,6 +497,7 @@ export function MessageItem({
               onCopyLink={onCopyLink}
               onDelete={onDelete ? () => onDelete(message) : undefined}
               onEdit={onEdit ? startEdit : undefined}
+              onReact={onReact ? (emoji) => onReact(message, emoji) : undefined}
               onReply={onReply}
               text={message.content ?? undefined}
             />
@@ -491,11 +531,17 @@ export function MessageItem({
             <Markdown>{displayed}</Markdown>
           </div>
         </ChatMessageBubble>
-        <MessageMeta align="start" edited={message.edited} iso={message.created_at} />
+        <ReactionPills
+          align="start"
+          onReact={onReact ? (emoji) => onReact(message, emoji) : undefined}
+          reactions={message.reactions ?? []}
+        />
+        <MessageMeta align="start" edited={message.edited} iso={message.created_at} readers={readers} />
         <MessageActions
           align="start"
           message={message}
           onCopyLink={onCopyLink}
+          onReact={onReact ? (emoji) => onReact(message, emoji) : undefined}
           onReply={onReply}
           text={message.content}
         />

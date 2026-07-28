@@ -392,6 +392,52 @@ export function AgentPanel({
     [chat],
   );
 
+  // ----- reactions + read receipts (public conversations, §7) -----
+  const handleReact = React.useCallback(
+    (message: AgentMessage, emoji: string) => void chat.react(message.id, emoji),
+    [chat],
+  );
+  const canReact = React.useCallback(
+    (message: AgentMessage): boolean =>
+      isPublic && !message.deleted && !message.id.startsWith("optimistic-") && !message.id.startsWith("streaming-"),
+    [isPublic],
+  );
+
+  /**
+   * Who to show under which message: each participant is drawn once, under the
+   * newest message they have read — the way a group chat marks how far everyone
+   * got. The message's own author is never counted (they obviously saw it), and
+   * neither is the reader themselves; a row of "you read your own message" faces
+   * would say nothing.
+   */
+  const readersByMessage = React.useMemo(() => {
+    const map = new Map<string, { id: string; name: string; avatar_url?: string | null }[]>();
+    if (!isPublic) return map;
+    // The newest non-deleted message at or below a given seq, per reader.
+    const stops = chat.messages
+      .filter((message) => typeof message.seq === "number")
+      .sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
+    if (!stops.length) return map;
+    for (const participant of chat.participants) {
+      if (participant.is_me || participant.state !== "active") continue;
+      const seq = participant.last_read_seq ?? 0;
+      if (seq <= 0) continue;
+      // The last message this person has reached.
+      let landing: AgentMessage | undefined;
+      for (const message of stops) {
+        if ((message.seq ?? 0) <= seq) landing = message;
+        else break;
+      }
+      if (!landing) continue;
+      // Don't put someone's face under their own message.
+      if (landing.sender?.id === participant.user_id) continue;
+      const list = map.get(landing.id) ?? [];
+      list.push({ avatar_url: participant.avatar_url, id: participant.user_id, name: participant.name });
+      map.set(landing.id, list);
+    }
+    return map;
+  }, [chat.messages, chat.participants, isPublic]);
+
   // Mirror the draft to the backend too (debounced) so it can follow the user
   // across devices. No-op until the collab backend is live (saveDraft is gated);
   // local persistence above is what survives reload/reopen in the meantime.
@@ -896,6 +942,10 @@ export function AgentPanel({
                         ) : (
                           <MessageItem
                             animate={item.key === liveAssistantKey}
+                            isMine={
+                              item.message.role === "user" &&
+                              (!isPublic || (!!myUserId && item.message.sender?.id === myUserId))
+                            }
                             message={item.message}
                             onCopyLink={copyMessageLink}
                             onDelete={canModifyMessage(item.message) ? handleDeleteMessage : undefined}
@@ -904,8 +954,10 @@ export function AgentPanel({
                             // Replying is useful on your own history too — quoting an
                             // older answer to ask about it is a private-chat move as
                             // much as a public one (§5).
+                            onReact={canReact(item.message) ? handleReact : undefined}
                             onReply={chat.setReplyTo}
                             onRetry={chat.retryMessage}
+                            readers={readersByMessage.get(item.message.id)}
                             replyTo={resolveReply(item.message)}
                             senderRole={
                               item.message.sender

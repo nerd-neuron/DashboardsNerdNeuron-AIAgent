@@ -240,7 +240,13 @@ export function AgentVisibilityControl({
             {/* Event scope: resolve or pick the event whose organizers get access. */}
             {eventScoped && needsPicker ? (
               <div className="flex flex-col gap-1">
-                <span className="text-muted-foreground text-xs">Which event should see it?</span>
+                <span className="text-xs">
+                  <span className="font-medium">Which event is this about?</span>
+                  <span className="text-muted-foreground">
+                    {" "}
+                    Only that event's organizers will be able to see this conversation.
+                  </span>
+                </span>
                 <Select onValueChange={(value) => setPicked((value as string) ?? "")} value={suggested}>
                   <SelectTrigger className="w-full" size="sm">
                     <SelectValue placeholder="Choose an event…" />

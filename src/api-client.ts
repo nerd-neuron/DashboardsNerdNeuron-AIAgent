@@ -13,6 +13,7 @@ import type {
   ConversationSummary,
   MentionableUser,
   MentionNotification,
+  MessageReaction,
   PendingApproval,
   SearchResult,
   SendOptions,
@@ -369,6 +370,18 @@ export class AgentApiClient {
   /** The caller's unread @-mentions across every conversation they can see. */
   listMentions(limit = 20): Promise<{ mentions: MentionNotification[] }> {
     return this.request(`/agent-mode/mentions/?limit=${limit}`);
+  }
+
+  /** Add or take back one emoji on a message (shared conversations only). */
+  reactToMessage(
+    conversationId: string,
+    messageId: string,
+    emoji: string,
+  ): Promise<{ status?: string; message?: string; added?: boolean; reactions?: MessageReaction[] }> {
+    return this.request(`/agent-mode/conversations/${conversationId}/messages/${messageId}/reactions/`, {
+      body: { client_id: this.config.clientId, emoji },
+      method: "POST",
+    });
   }
 
   markRead(conversationId: string, seq: number): Promise<Record<string, unknown>> {

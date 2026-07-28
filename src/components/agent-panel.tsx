@@ -564,6 +564,10 @@ export function AgentPanel({
           <AgentVisibilityControl
             config={config}
             conversation={chat.currentConversation}
+            onNewConversation={() => {
+              chat.newChat();
+              setView("chat");
+            }}
             onSetVisibility={chat.setVisibility}
           />
         ) : null}

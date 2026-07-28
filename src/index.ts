@@ -116,4 +116,5 @@ export {
   type AgentChatActions,
   type AgentChatState,
   type CurrentConversation,
+  type VisibilityResult,
 } from "./use-agent-chat";

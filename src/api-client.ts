@@ -40,11 +40,15 @@ function appendCollab(form: FormData, options?: SendOptions): void {
 
 export class AgentApiError extends Error {
   status: number;
+  /** The error body as sent, when there was one — some refusals carry a `code`
+   *  the caller acts on (e.g. `multiple_events` when sharing is impossible). */
+  payload?: Record<string, unknown>;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, payload?: Record<string, unknown>) {
     super(message);
     this.name = "AgentApiError";
     this.status = status;
+    this.payload = payload;
   }
 }
 
@@ -109,7 +113,7 @@ export class AgentApiClient {
         (payload.detail as string) ||
         (payload.message as string) ||
         `Request failed (${response.status})`;
-      throw new AgentApiError(detail, response.status);
+      throw new AgentApiError(detail, response.status, payload);
     }
     return payload as T;
   }

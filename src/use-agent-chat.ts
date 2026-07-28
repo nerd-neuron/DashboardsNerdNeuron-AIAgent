@@ -111,6 +111,14 @@ function mergeMessages(current: AgentMessage[], incoming: AgentMessage[]): Agent
   return merged;
 }
 
+/** What came back from a visibility change — a refusal carries the reason. */
+export interface VisibilityResult {
+  status: "success" | "error";
+  message?: string;
+  /** Machine-readable refusal: `multiple_events`, `event_required`, `event_mismatch`. */
+  code?: string;
+}
+
 /** Details of the currently-open conversation the widget needs beyond its messages. */
 export interface CurrentConversation {
   id: string;
@@ -265,7 +273,7 @@ export interface AgentChatActions {
   setVisibility: (
     visibility: "private" | "public",
     opts?: { scopeEventId?: string },
-  ) => Promise<void>;
+  ) => Promise<VisibilityResult>;
   /** Mark the open conversation read up to a sequence (moves forward only). */
   markRead: (seq: number) => void;
   /** Persist the calling user's composer draft for the open conversation. */
@@ -1079,8 +1087,8 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
   );
 
   const setVisibility = React.useCallback(
-    async (visibility: "private" | "public", opts?: { scopeEventId?: string }) => {
-      if (!conversationId) return;
+    async (visibility: "private" | "public", opts?: { scopeEventId?: string }): Promise<VisibilityResult> => {
+      if (!conversationId) return { status: "error", message: "No conversation is open." };
       setError(null);
       try {
         const scope = configRef.current.collaboration?.scope;
@@ -1088,10 +1096,15 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
           conversationId,
           visibility,
           visibility === "public" ? { scopeType: scope, scopeEventId: opts?.scopeEventId } : undefined,
-        )) as { status?: string; message?: string; can_go_private?: boolean };
+        )) as { status?: string; message?: string; code?: string; can_go_private?: boolean };
         if (res.status === "error") {
-          setError(res.message ?? "Could not change the conversation's visibility.");
-          return;
+          // Sharing can be refused for a reason the sharer must read (a host
+          // conversation that already spans several events, design §1). Hand it
+          // back to the caller so it can be shown where the decision is made,
+          // rather than only as a generic banner.
+          const message = res.message ?? "Could not change the conversation's visibility.";
+          setError(message);
+          return { status: "error", message, code: res.code };
         }
         setCurrentConversation((current) =>
           current
@@ -1105,8 +1118,15 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
           .catch(() => {
             /* non-fatal */
           });
+        return { status: "success" };
       } catch (err) {
+        // A refused share (400) is shown where the sharer is looking — in the
+        // share popover — so it doesn't also need the panel-wide error banner.
+        if (err instanceof AgentApiError && err.status === 400) {
+          return { status: "error", message: err.message, code: err.payload?.code as string | undefined };
+        }
         handleFailure(err);
+        return { status: "error", message: err instanceof Error ? err.message : "Something went wrong." };
       }
     },
     [client, conversationId, handleFailure],

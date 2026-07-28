@@ -15,16 +15,21 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@cntyclub/ui-react";
-import { GlobeIcon, LockIcon, UsersIcon } from "lucide-react";
+import { GlobeIcon, LockIcon, ShieldAlertIcon, SquarePenIcon, UsersIcon } from "lucide-react";
 import * as React from "react";
 
 import type { AgentConfig } from "../types";
-import type { CurrentConversation } from "../use-agent-chat";
+import type { CurrentConversation, VisibilityResult } from "../use-agent-chat";
 
 export interface AgentVisibilityControlProps {
   config: AgentConfig;
   conversation: CurrentConversation;
-  onSetVisibility: (visibility: "private" | "public", opts?: { scopeEventId?: string }) => void;
+  onSetVisibility: (
+    visibility: "private" | "public",
+    opts?: { scopeEventId?: string },
+  ) => void | Promise<VisibilityResult | void>;
+  /** Start a fresh conversation — offered when this one can't be shared. */
+  onNewConversation?: () => void;
 }
 
 /** "your team" / "this event's organizers" — the audience a public chat exposes to. */
@@ -37,17 +42,27 @@ function audienceLabel(scope: "event" | "team" | undefined): string {
  * can flip it. Going public warns that history is exposed; going private is
  * blocked once someone else has posted (`can_go_private`).
  *
- * Host (event) scope must resolve to a specific event before sharing — that
- * event's organizers are the audience. We resolve it in this order (design §1):
- *   1. a single event the conversation actually worked on (inferred from tool
- *      calls) — the strongest signal, used and fixed;
- *   2. the host's only event, if they organize just one;
- *   3. the dashboard's current event (`getEventId`);
- *   4. otherwise the host picks from their events, so they choose which event's
- *      organizers get access.
+ * Host (event) scope must resolve to ONE event before sharing — that event's
+ * organizers become the audience, and everything in the conversation becomes
+ * theirs to read. So (design §1):
+ *   1. the conversation worked on exactly one event → that event, no question
+ *      asked; it is the only audience the history is safe for;
+ *   2. it worked on several → it cannot be shared at all. Handing one event's
+ *      organizers a transcript full of another event's data is the leak this
+ *      prevents; the host is offered a fresh conversation instead;
+ *   3. it worked on none → ask. The host's current page (or their only event)
+ *      is preselected, but the choice is theirs to confirm.
+ *
+ * The backend enforces the same three rules — this is the readable half.
  */
-export function AgentVisibilityControl({ config, conversation, onSetVisibility }: AgentVisibilityControlProps) {
+export function AgentVisibilityControl({
+  config,
+  conversation,
+  onNewConversation,
+  onSetVisibility,
+}: AgentVisibilityControlProps) {
   const [open, setOpen] = React.useState(false);
+  const [refusal, setRefusal] = React.useState<string | null>(null);
   const collab = config.collaboration;
   const scope = collab?.scope;
   const isPublic = conversation.visibility === "public";
@@ -90,25 +105,47 @@ export function AgentVisibilityControl({ config, conversation, onSetVisibility }
     );
   }
 
-  // Resolve the scope event (event scope only). A single inferred event, or a
-  // sole/host-current event, is used automatically; otherwise the host picks.
+  // Resolve the scope event (event scope only).
   const inferred = conversation.inferred_event_ids ?? [];
   const soleInferred = inferred.length === 1 ? inferred[0] : null;
+  // More than one event in the history: there is no safe audience for it.
+  const tooManyEvents = eventScoped && inferred.length > 1;
   const soleEvent = events && events.length === 1 ? events[0].id : null;
   const pageEvent = eventScoped ? (collab?.getEventId?.() ?? null) : null;
-  const autoEvent = soleInferred ?? soleEvent ?? pageEvent ?? null;
-  const needsPicker = eventScoped && !autoEvent && !!events && events.length > 1;
-  const chosenEventId = eventScoped ? (autoEvent ?? (picked || null)) : null;
+  // Nothing inferred → the host confirms the event, with the page's (or their
+  // only) event preselected so it stays one click.
+  const suggested = picked || pageEvent || soleEvent || "";
+  const needsPicker = eventScoped && !soleInferred && !tooManyEvents;
+  const chosenEventId = eventScoped ? (soleInferred ?? (suggested || null)) : null;
   const missingEvent = eventScoped && !chosenEventId;
-  const chosenEventTitle = events?.find((event) => event.id === chosenEventId)?.title ?? null;
+  const eventTitle = (id: string | null) =>
+    (id ? events?.find((event) => event.id === id)?.title : null) ?? null;
+  const chosenEventTitle = eventTitle(chosenEventId);
+  const blockedTitles = tooManyEvents
+    ? inferred.map((id, index) => eventTitle(id) ?? `Event ${index + 1}`)
+    : [];
 
   const makePublic = () => {
-    onSetVisibility("public", chosenEventId ? { scopeEventId: chosenEventId } : undefined);
-    setOpen(false);
+    setRefusal(null);
+    void Promise.resolve(
+      onSetVisibility("public", chosenEventId ? { scopeEventId: chosenEventId } : undefined),
+    ).then((result) => {
+      // A refusal is the whole point of the interaction — keep the popover open
+      // and say why, instead of closing on a silent no-op.
+      if (result && result.status === "error") {
+        setRefusal(result.message ?? "This conversation can't be shared.");
+        return;
+      }
+      setOpen(false);
+    });
   };
   const makePrivate = () => {
     onSetVisibility("private");
     setOpen(false);
+  };
+  const startFresh = () => {
+    setOpen(false);
+    onNewConversation?.();
   };
 
   return (
@@ -157,6 +194,32 @@ export function AgentVisibilityControl({ config, conversation, onSetVisibility }
               </p>
             ) : null}
           </div>
+        ) : tooManyEvents ? (
+          /* Several events in one transcript: whichever event's organizers we
+             shared it with would also get the others' data. */
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center gap-2 font-medium text-sm">
+              <ShieldAlertIcon className="size-4 text-destructive" />
+              This one can't be shared
+            </div>
+            <p className="text-muted-foreground text-xs">
+              It covers{" "}
+              <span className="font-medium text-foreground/80">
+                {blockedTitles.slice(0, 3).join(", ")}
+                {blockedTitles.length > 3 ? ` +${blockedTitles.length - 3} more` : ""}
+              </span>
+              . Sharing it would show one event's organizers everything it holds about the others.
+            </p>
+            <p className="text-muted-foreground text-xs">
+              Start a new conversation about the event you want to share, and make that one public.
+            </p>
+            {onNewConversation ? (
+              <Button className="mt-1 w-full" onClick={startFresh} size="sm">
+                <SquarePenIcon />
+                New conversation
+              </Button>
+            ) : null}
+          </div>
         ) : (
           <div className="flex flex-col gap-2">
             <div className="flex items-center gap-2 font-medium text-sm">
@@ -167,12 +230,18 @@ export function AgentVisibilityControl({ config, conversation, onSetVisibility }
               {audienceLabel(scope)} will be able to see this conversation
               <strong> and its full history</strong>, and take part in it.
             </p>
+            {eventScoped ? (
+              <p className="text-muted-foreground text-xs">
+                From then on it stays on that event — anything about your other events needs a private
+                conversation.
+              </p>
+            ) : null}
 
             {/* Event scope: resolve or pick the event whose organizers get access. */}
             {eventScoped && needsPicker ? (
               <div className="flex flex-col gap-1">
                 <span className="text-muted-foreground text-xs">Which event should see it?</span>
-                <Select onValueChange={(value) => setPicked((value as string) ?? "")} value={picked}>
+                <Select onValueChange={(value) => setPicked((value as string) ?? "")} value={suggested}>
                   <SelectTrigger className="w-full" size="sm">
                     <SelectValue placeholder="Choose an event…" />
                   </SelectTrigger>
@@ -199,6 +268,8 @@ export function AgentVisibilityControl({ config, conversation, onSetVisibility }
                 Open an event first — a shared conversation is tied to a specific event.
               </p>
             ) : null}
+
+            {refusal ? <p className="text-destructive text-xs">{refusal}</p> : null}
 
             <Button className="mt-1 w-full" disabled={missingEvent} onClick={makePublic} size="sm">
               Make public

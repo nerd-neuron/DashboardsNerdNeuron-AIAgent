@@ -57,7 +57,14 @@ import { groupMessages, type RenderItem } from "../message-group";
 import { dayKey, formatDayLabel } from "../message-time";
 import type { AgentChatActions, AgentChatState } from "../use-agent-chat";
 import { useComposerDraft } from "../use-composer-draft";
-import type { AgentConfig, AgentMessage, ConversationFile, MentionNotification } from "../types";
+import type {
+  AgentConfig,
+  AgentMessage,
+  ConversationFile,
+  MentionNotification,
+  QuestionAnswers,
+  QuestionsBlock,
+} from "../types";
 import { AgentComposer } from "./agent-composer";
 import { AgentVisibilityControl } from "./agent-visibility-control";
 import { BootLoader } from "./boot-loader";
@@ -69,6 +76,7 @@ import { MentionToasts } from "./mention-toast";
 import { MessageItem, type ReplyReference } from "./message-item";
 import { SearchView } from "./search-view";
 import { ThinkingIndicator } from "./thinking-indicator";
+import { formatQuestionAnswers } from "./agent-question-card";
 import { ToolActivityGroup } from "./tool-activity-group";
 import { ToolApprovalCard } from "./tool-approval-card";
 
@@ -389,6 +397,31 @@ export function AgentPanel({
   );
   const handleDeleteMessage = React.useCallback(
     (message: AgentMessage) => void chat.deleteMessage(message.id),
+    [chat],
+  );
+
+  // ----- questions the agent asked (ask_user_question, §16) -----
+  // Only the newest card is answerable; the ones above it are history.
+  const activeQuestionsRequestId = React.useMemo(() => {
+    for (let i = chat.messages.length - 1; i >= 0; i -= 1) {
+      const blocks = chat.messages[i].blocks ?? [];
+      for (let b = blocks.length - 1; b >= 0; b -= 1) {
+        const block = blocks[b];
+        if (block.type === "questions") return block.request_id;
+      }
+    }
+    return null;
+  }, [chat.messages]);
+
+  // Submitting the card sends the answers as an ordinary message — that is what
+  // the agent reads — while `answersFor` records them on the card itself.
+  const handleAnswerQuestions = React.useCallback(
+    (block: QuestionsBlock, answers: QuestionAnswers, messageId: string) => {
+      const text = formatQuestionAnswers(block, answers);
+      void chat.send(text, undefined, {
+        answersFor: { answers, messageId, requestId: block.request_id },
+      });
+    },
     [chat],
   );
 
@@ -935,7 +968,9 @@ export function AgentPanel({
                         {item.kind === "tool-activity" ? (
                           <ChatMessage from="assistant">
                             <ToolActivityGroup
+                              activeQuestionsRequestId={activeQuestionsRequestId}
                               describeToolCall={config.describeToolCall}
+                              onAnswerQuestions={handleAnswerQuestions}
                               steps={item.steps}
                             />
                           </ChatMessage>

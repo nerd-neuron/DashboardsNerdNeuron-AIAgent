@@ -1,8 +1,20 @@
 import type { DescribeToolCall, ToolCallDescription, ToolCallDetail } from "./types";
 
+/**
+ * The backend's in-process tools, named for the user. The humanizer below assumes
+ * an MCP prefix (`business_`, `hosts_`) and strips the first word, which turns
+ * `ask_user_question` into "user question" — so these get real titles instead.
+ */
+const LOCAL_TOOL_TITLES: Record<string, string> = {
+  ask_user_question: "Asked you a question",
+  create_document: "Prepared a file",
+  read_attachment: "Read your file",
+  update_tasks: "Updated the checklist",
+};
+
 /** "business_target_company_tags_apply" → "target company tags apply". */
 export function humanizeToolName(toolName: string): string {
-  return toolName.replace(/^[a-z]+_/, "").replaceAll("_", " ");
+  return LOCAL_TOOL_TITLES[toolName] ?? toolName.replace(/^[a-z]+_/, "").replaceAll("_", " ");
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

@@ -27,6 +27,13 @@ function collabBody(options?: SendOptions): Record<string, unknown> {
   if (options.replyToId) body.reply_to_id = options.replyToId;
   if (options.threadRootId) body.thread_root_id = options.threadRootId;
   if (options.mentionUserIds?.length) body.mention_user_ids = options.mentionUserIds;
+  if (options.answersFor) {
+    body.question_answers = {
+      answers: options.answersFor.answers,
+      message_id: options.answersFor.messageId,
+      request_id: options.answersFor.requestId,
+    };
+  }
   return body;
 }
 
@@ -37,6 +44,46 @@ function appendCollab(form: FormData, options?: SendOptions): void {
   if (options.replyToId) form.append("reply_to_id", options.replyToId);
   if (options.threadRootId) form.append("thread_root_id", options.threadRootId);
   for (const id of options.mentionUserIds ?? []) form.append("mention_user_ids", id);
+  if (options.answersFor) {
+    // Multipart parts are text, so nested payloads travel as JSON (the backend's
+    // chat serializer accepts either shape).
+    form.append(
+      "question_answers",
+      JSON.stringify({
+        answers: options.answersFor.answers,
+        message_id: options.answersFor.messageId,
+        request_id: options.answersFor.requestId,
+      }),
+    );
+  }
+}
+
+/**
+ * The dashboard's own contribution to the turn: its operating guide, and what the
+ * user has open right now. Read fresh per send — the point of the page context is
+ * that it follows the user around the app.
+ */
+function dashboardBody(config: AgentConfig): Record<string, unknown> {
+  const body: Record<string, unknown> = {};
+  const instructions =
+    typeof config.instructions === "function" ? config.instructions() : config.instructions;
+  if (instructions && instructions.trim()) body.client_instructions = instructions.trim();
+  try {
+    const pageContext = config.getPageContext?.();
+    if (pageContext && Object.keys(pageContext).length > 0) body.page_context = pageContext;
+  } catch {
+    // A throwing page-context hook must never block the message being sent.
+  }
+  return body;
+}
+
+/** Mirror the dashboard fields onto a multipart form (file uploads). */
+function appendDashboard(form: FormData, config: AgentConfig): void {
+  const body = dashboardBody(config);
+  if (typeof body.client_instructions === "string") {
+    form.append("client_instructions", body.client_instructions);
+  }
+  if (body.page_context) form.append("page_context", JSON.stringify(body.page_context));
 }
 
 export class AgentApiError extends Error {
@@ -149,6 +196,7 @@ export class AgentApiClient {
       if (conversationId) form.append("conversation_id", conversationId);
       for (const file of files) form.append("files", file, file.name);
       appendCollab(form, options);
+      appendDashboard(form, this.config);
       return this.request<ChatResponse>("/agent-mode/chat/", { body: form, method: "POST" });
     }
     return this.request<ChatResponse>("/agent-mode/chat/", {
@@ -157,6 +205,7 @@ export class AgentApiClient {
         conversation_id: conversationId ?? null,
         message,
         ...collabBody(options),
+        ...dashboardBody(this.config),
       },
       method: "POST",
     });
@@ -189,6 +238,7 @@ export class AgentApiClient {
       if (conversationId) form.append("conversation_id", conversationId);
       for (const file of files) form.append("files", file, file.name);
       appendCollab(form, options);
+      appendDashboard(form, this.config);
       body = form; // browser sets multipart Content-Type
     } else {
       headers["Content-Type"] = "application/json";
@@ -197,6 +247,7 @@ export class AgentApiClient {
         conversation_id: conversationId ?? null,
         message,
         ...collabBody(options),
+        ...dashboardBody(this.config),
       });
     }
     await this.consumeStream("/agent-mode/chat/stream/", { body, headers, signal }, onEvent);

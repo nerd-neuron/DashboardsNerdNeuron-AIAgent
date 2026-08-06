@@ -13,15 +13,39 @@ import * as React from "react";
 
 import { toDisplayTable } from "../table-format";
 import { humanizeToolName, resolveToolPresentation } from "../tool-presentation";
-import type { DescribeToolCall, MessageBlock, TableBlock } from "../types";
+import type { DescribeToolCall, MessageBlock, QuestionAnswers, QuestionsBlock, TableBlock } from "../types";
 import type { ToolStep } from "../message-group";
+import { AgentQuestionCard } from "./agent-question-card";
 import { DocumentCard } from "./document-card";
 import { TaskChecklist } from "./task-checklist";
 
-/** Renders the visible output blocks of a step (tables, documents, checklists). */
-function StepBlocks({ blocks, stepKey }: { blocks: MessageBlock[] | undefined; stepKey: string }) {
+/** Answers submitted on a question card, tagged with the message that asked. */
+export type AnswerQuestions = (
+  block: QuestionsBlock,
+  answers: QuestionAnswers,
+  messageId: string,
+) => void;
+
+/** Renders the visible output blocks of a step (tables, documents, checklists, questions). */
+function StepBlocks({
+  activeQuestionsRequestId,
+  blocks,
+  messageId,
+  onAnswerQuestions,
+  stepKey,
+}: {
+  activeQuestionsRequestId?: string | null;
+  blocks: MessageBlock[] | undefined;
+  messageId?: string;
+  onAnswerQuestions?: AnswerQuestions;
+  stepKey: string;
+}) {
   const visible = (blocks ?? []).filter(
-    (block) => block.type === "table" || block.type === "document" || block.type === "tasks",
+    (block) =>
+      block.type === "table" ||
+      block.type === "document" ||
+      block.type === "tasks" ||
+      block.type === "questions",
   );
   if (visible.length === 0) return null;
   return (
@@ -33,6 +57,26 @@ function StepBlocks({ blocks, stepKey }: { blocks: MessageBlock[] | undefined; s
         }
         if (block.type === "tasks") {
           return <TaskChecklist key={key} tasks={block.tasks} />;
+        }
+        if (block.type === "questions") {
+          // Only the newest ask is answerable: an older card in the scrollback is
+          // a record of a question that has already moved on.
+          const answerable =
+            Boolean(onAnswerQuestions) &&
+            Boolean(messageId) &&
+            (!activeQuestionsRequestId || activeQuestionsRequestId === block.request_id);
+          return (
+            <AgentQuestionCard
+              block={block}
+              key={key}
+              onSubmit={
+                answerable && messageId
+                  ? (answers) => onAnswerQuestions?.(block, answers, messageId)
+                  : undefined
+              }
+              readOnly={!answerable}
+            />
+          );
         }
         const table = block as TableBlock;
         const { columns, rows } = toDisplayTable(table);
@@ -104,9 +148,16 @@ function StepDetail({
   );
 }
 
+/** Tools whose title is a finished sentence on its own (see the chip label below). */
+const SELF_DESCRIBING = new Set(["ask_user_question", "create_document", "read_attachment", "update_tasks"]);
+
 export interface ToolActivityGroupProps {
   steps: ToolStep[];
   describeToolCall?: DescribeToolCall;
+  /** Submit answers to a question card in this group. */
+  onAnswerQuestions?: AnswerQuestions;
+  /** `request_id` of the only question card still open (others render read-only). */
+  activeQuestionsRequestId?: string | null;
 }
 
 /**
@@ -115,7 +166,12 @@ export interface ToolActivityGroupProps {
  * with a per-step raw-JSON dropdown. Result tables always render below so the
  * data the user asked for is never hidden behind the toggle.
  */
-export function ToolActivityGroup({ describeToolCall, steps }: ToolActivityGroupProps) {
+export function ToolActivityGroup({
+  activeQuestionsRequestId,
+  describeToolCall,
+  onAnswerQuestions,
+  steps,
+}: ToolActivityGroupProps) {
   const [open, setOpen] = React.useState(false);
   if (steps.length === 0) return null;
 
@@ -123,12 +179,19 @@ export function ToolActivityGroup({ describeToolCall, steps }: ToolActivityGroup
   const anyRunning = steps.some((step) => step.status === "running");
   const lastTitle =
     resolveToolPresentation(describeToolCall, last.name, last.args).title || humanizeToolName(last.name);
-  const chipLabel = anyRunning ? `${lastTitle}…` : steps.length > 1 ? lastTitle : `${lastTitle} finished`;
+  // The in-process tools already read as a complete statement ("Asked you a
+  // question") — appending "finished" to those makes nonsense of them.
+  const selfDescribing = SELF_DESCRIBING.has(last.name);
+  const chipLabel =
+    anyRunning ? `${lastTitle}…` : steps.length > 1 || selfDescribing ? lastTitle : `${lastTitle} finished`;
 
   return (
     <div className="flex w-full flex-col gap-2">
       <Collapsible onOpenChange={setOpen} open={open}>
         <CollapsibleTrigger
+          // The chip is a styled div, not a <button> — say so, or Base UI logs a
+          // console error about the trigger not being a native button.
+          nativeButton={false}
           render={
             <ChatToolChip
               className="cursor-pointer pr-2 hover:bg-muted"
@@ -162,7 +225,14 @@ export function ToolActivityGroup({ describeToolCall, steps }: ToolActivityGroup
       </Collapsible>
 
       {steps.map((step) => (
-        <StepBlocks blocks={step.blocks} key={`${step.callId}-blocks`} stepKey={step.callId} />
+        <StepBlocks
+          activeQuestionsRequestId={activeQuestionsRequestId}
+          blocks={step.blocks}
+          key={`${step.callId}-blocks`}
+          messageId={step.messageId}
+          onAnswerQuestions={onAnswerQuestions}
+          stepKey={step.callId}
+        />
       ))}
     </div>
   );

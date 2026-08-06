@@ -48,7 +48,54 @@ export interface TasksBlock {
   tasks: TaskItem[];
 }
 
-export type MessageBlock = TableBlock | DocumentBlock | TasksBlock;
+/** One tappable choice in a question the agent asked. */
+export interface QuestionOption {
+  label: string;
+  /** One line on what picking this means (shown under the label). */
+  description?: string;
+}
+
+/** One question the agent is asking, rendered as its own step in the card. */
+export interface AgentQuestion {
+  /** Stable id within the block — the key the answer is filed under. */
+  id: string;
+  /** Short label (chip) above the question, e.g. "Attendee states". */
+  header: string;
+  question: string;
+  /** Checkboxes (several answers) instead of a single choice. */
+  multi_select?: boolean;
+  options: QuestionOption[];
+  /** Whether the free-text "Other" choice is offered. Default: true. */
+  allow_other?: boolean;
+}
+
+/** What the user picked for one question. */
+export interface QuestionAnswer {
+  /** Chosen option labels (empty when they only typed into "Other"). */
+  selected: string[];
+  /** What they typed into "Other", when they used it. */
+  other?: string;
+}
+
+export type QuestionAnswers = Record<string, QuestionAnswer>;
+
+/**
+ * A set of questions the agent asked before doing the work (the `ask_user_question`
+ * tool). Rendered as an interactive card — one question at a time, radio or
+ * checkboxes, always an "Other" the user can type into, Submit on the last one.
+ * `answers` is null until they submit, then the card locks and shows what they
+ * chose (it stays that way after a reload, for everyone in a shared conversation).
+ */
+export interface QuestionsBlock {
+  type: "questions";
+  /** Identifies this ask when the answers are posted back. */
+  request_id: string;
+  questions: AgentQuestion[];
+  answers?: QuestionAnswers | null;
+  answered_at?: string | null;
+}
+
+export type MessageBlock = TableBlock | DocumentBlock | TasksBlock | QuestionsBlock;
 
 /** A file the user uploaded, as summarized on their message. */
 export interface AttachmentInfo {
@@ -296,6 +343,18 @@ export interface SendOptions {
   threadRootId?: string | null;
   /** User ids to @-mention. */
   mentionUserIds?: string[];
+  /**
+   * This message is the answer to a question card: records the user's choices on
+   * that card (so it renders answered, for everyone, after a reload too). The
+   * answers are ALSO the text of the message — that is what the agent reads.
+   */
+  answersFor?: {
+    /** The tool message carrying the `questions` block. */
+    messageId: string;
+    /** The block's `request_id`. */
+    requestId: string;
+    answers: QuestionAnswers;
+  };
 }
 
 /** Events pushed over the conversation WebSocket (design §6). */
@@ -419,6 +478,37 @@ export interface AgentPageMapping {
   scrollTo?: string | ((args: Record<string, unknown>) => string | null);
 }
 
+/**
+ * What the user currently has open in the dashboard, sent with every message.
+ *
+ * This is what stops the agent guessing: someone standing inside an event who
+ * types "customer experience?" means *this* event's people — not a prompt to go
+ * list their events and ask which one. Give it a `focus` and the backend makes
+ * that record the subject of the turn (`focus.type: "event"` → every tool call
+ * uses that `event_id`).
+ */
+export interface AgentPageContext {
+  /** Human name of the page/tab, e.g. "Attendees tab". */
+  page?: string;
+  /** Current route, e.g. "/dashboard/events/abc-123/attendees". */
+  route?: string;
+  /**
+   * The record in view. `type` becomes the argument name the agent uses
+   * (`event` → `event_id`), so use the backend's own noun.
+   */
+  focus?: {
+    type: string;
+    id: string;
+    title?: string;
+    /** Extra scalars worth telling the agent (date, state, counts…). */
+    [key: string]: string | number | boolean | undefined;
+  } | null;
+  /** Filters/tab state applied on screen right now, in the user's vocabulary. */
+  filters?: Record<string, string | number | boolean | string[]>;
+  /** Free-form notes for the model (max 8, one line each). */
+  notes?: string[];
+}
+
 export interface AgentConfig {
   /** The Agent Mode client ID from the office panel (identifies the agent only). */
   clientId: string;
@@ -432,6 +522,21 @@ export interface AgentConfig {
   tagline?: string;
   /** Suggested prompts shown on the empty state. */
   suggestions?: string[];
+  /**
+   * This dashboard's operating guide for the agent, appended to the backend's
+   * system prompt on every turn — the product knowledge only the host app has:
+   * what its tabs and lists are, which states/filters exist and what they mean,
+   * how answers should look, when to ask instead of guessing.
+   *
+   * Keep it instructions, not data (≤ 8000 chars; the backend truncates). It
+   * cannot relax the backend's privacy, scope or approval rules.
+   */
+  instructions?: string | (() => string | null | undefined);
+  /**
+   * What the user has open right now, read fresh on every send. Wire it to the
+   * router/page state; see {@link AgentPageContext} for why it matters.
+   */
+  getPageContext?: () => AgentPageContext | null | undefined;
   /**
    * Navigate the host app (e.g. Next router push). Enables page-follow.
    * `options.scrollTo` is a CSS selector the host should scroll into view after

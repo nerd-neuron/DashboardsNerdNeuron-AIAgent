@@ -11,6 +11,8 @@ export interface ToolStep {
   result?: string;
   /** Structured blocks (tables) derived from the result. */
   blocks?: MessageBlock[];
+  /** Id of the tool message the result came from — what an answer is posted against. */
+  messageId?: string;
 }
 
 export type RenderItem =
@@ -93,11 +95,13 @@ export function groupMessages(messages: AgentMessage[]): RenderItem[] {
       step.status = "done";
       step.result = message.result || step.result;
       step.blocks = message.blocks ?? step.blocks;
+      step.messageId = message.id;
     } else {
       group.push({
         args: {},
         blocks: message.blocks,
         callId: callId || message.id,
+        messageId: message.id,
         name: message.tool_name ?? "tool",
         result: message.result,
         status: "done",

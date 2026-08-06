@@ -84,6 +84,53 @@ export function DashboardAgent() {
 `pages` + `navigate` power **page-follow**: in popup mode, when the agent uses a tool
 that maps to a page, the host app navigates there while the chat shows the same data.
 
+## Telling the agent where the user is (`getPageContext`)
+
+Someone standing inside an event who types "customer experience?" means *that event's*
+people. Without page context the agent has no way to know that, so it lists the user's
+events and asks which one — or worse, guesses. `getPageContext` is read fresh on every
+send and travels with the message:
+
+```ts
+getPageContext: () => {
+  const match = window.location.pathname.match(/\/dashboard\/events\/([^/]+)\/?([^/]*)/);
+  if (!match) return { page: "Events", route: window.location.pathname };
+  return {
+    page: `${match[2] || "overview"} tab`,
+    route: window.location.pathname,
+    // `focus.type` is the noun the backend uses: "event" → the agent passes event_id.
+    focus: { type: "event", id: match[1] },
+    filters: { state: "registered" },       // what the list on screen is showing
+    notes: ["The host is preparing the seating."],
+  };
+},
+```
+
+A `focus` becomes the subject of the turn: every tool call uses that id, and the agent is
+told **not** to list the user's records to find it, nor to ask which one they mean. It
+still asks before *leaving* that record.
+
+## Dashboard instructions (`instructions`)
+
+Product knowledge only the host app has — what its tabs and lists are, which states and
+filters exist, how answers should look, when to ask instead of guessing — belongs in
+`instructions`. It is appended to the backend's system prompt on every turn (≤ 8000 chars,
+string or a function returning one). It cannot relax the backend's privacy, scope or
+approval rules: the shared-conversation privacy rule is always applied last.
+
+## Questions the agent asks
+
+When a request is ambiguous the agent calls `ask_user_question` instead of guessing, and
+the widget renders a **question card** in the transcript: one question at a time, tappable
+options — a single choice or checkboxes — always plus an **Other** the user can type into,
+Back/Next between questions and **Submit** on the last. The turn ends when the card
+appears; submitting posts the answers as an ordinary message (so they are part of the
+conversation) and locks the card, which then shows what was chosen — including after a
+reload, and for everyone in a shared conversation.
+
+Nothing to wire: `AgentWidget`/`AgentPanel` handle it. `AgentQuestionCard` and
+`formatQuestionAnswers` are exported for custom shells.
+
 ## API schema (OpenAPI)
 
 The backend publishes a dedicated, scoped OpenAPI document for Agent Mode:
@@ -152,6 +199,7 @@ the timestamp's line.
 
 - `AgentWidget` — the complete widget (launcher + popup + fullscreen Agent Mode).
 - `AgentPanel` — just the chat surface, for custom shells.
+- `AgentQuestionCard` / `formatQuestionAnswers` — the agent's question card, for custom shells.
 - `AgentMentionAlerts` — mention chips above a host app's own launcher (closed state).
 - `useAgentChat(config)` — headless chat state (messages, approvals, conversations).
 - `useAgentMentions(config)` — headless unread-@-mention watcher.

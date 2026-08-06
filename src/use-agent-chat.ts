@@ -22,6 +22,7 @@ import type {
   MessageReaction,
   MessageSender,
   PendingApproval,
+  QuestionAnswers,
   SearchResult,
   SendOptions,
 } from "./types";
@@ -110,6 +111,20 @@ function mergeMessages(current: AgentMessage[], incoming: AgentMessage[]): Agent
     return sa - sb;
   });
   return merged;
+}
+
+/** Stamp the user's answers onto the question block they answered (local echo). */
+function markQuestionsAnswered(
+  blocks: AgentMessage["blocks"],
+  requestId: string,
+  answers: QuestionAnswers,
+): AgentMessage["blocks"] {
+  if (!blocks?.length) return blocks;
+  return blocks.map((block) =>
+    block.type === "questions" && block.request_id === requestId
+      ? { ...block, answers, answered_at: new Date().toISOString() }
+      : block,
+  );
 }
 
 /** Optimistic add/remove of my own emoji, so the pill reacts to the tap. */
@@ -275,7 +290,15 @@ export interface AgentChatState {
 }
 
 export interface AgentChatActions {
-  send: (text: string, files?: File[], options?: { mentionUserIds?: string[] }) => Promise<void>;
+  send: (
+    text: string,
+    files?: File[],
+    options?: {
+      mentionUserIds?: string[];
+      /** This message answers a question card — see {@link SendOptions.answersFor}. */
+      answersFor?: SendOptions["answersFor"];
+    },
+  ) => Promise<void>;
   /** Abort the in-flight reply (Stop button, design §8/§10). */
   stop: () => void;
   /** Edit one of the caller's own messages (design §15). */
@@ -824,6 +847,7 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
       files?: File[];
       idempotencyKey: string;
       mentionUserIds?: string[];
+      answersFor?: SendOptions["answersFor"];
       replyToId?: string | null;
       threadRootId?: string | null;
       targetConversationId: string | null;
@@ -848,6 +872,7 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
           ? { replyToId: params.replyToId, threadRootId: params.threadRootId ?? params.replyToId }
           : {}),
         ...(mentionUserIds?.length ? { mentionUserIds } : {}),
+        ...(params.answersFor ? { answersFor: params.answersFor } : {}),
       };
       const controller = new AbortController();
       abortRef.current = controller;
@@ -916,7 +941,11 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
   );
 
   const send = React.useCallback(
-    async (text: string, files?: File[], sendOpts?: { mentionUserIds?: string[] }) => {
+    async (
+      text: string,
+      files?: File[],
+      sendOpts?: { mentionUserIds?: string[]; answersFor?: SendOptions["answersFor"] },
+    ) => {
       if (sending) return;
       if (!text.trim() && !(files && files.length)) return;
       // In a public chat the agent only replies when addressed; gate the
@@ -937,6 +966,19 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
       // user ids ride along so the backend records mentions for the right people.
       const reply = replyingTo;
       setReplyingTo(null);
+      // Answering a question card locks it right away — the server records the same
+      // answers, this just means the card doesn't invite a second answer while the
+      // turn is in flight.
+      if (sendOpts?.answersFor) {
+        const { answers, messageId, requestId } = sendOpts.answersFor;
+        setMessages((current) =>
+          current.map((message) =>
+            message.id === messageId
+              ? { ...message, blocks: markQuestionsAnswered(message.blocks, requestId, answers) }
+              : message,
+          ),
+        );
+      }
       // Queue it before it leaves the browser: whatever happens to this tab, the
       // message (and the answer it earns) is recoverable on the next load.
       // Attachments can't be stored, so a files-only send isn't queued.
@@ -952,6 +994,7 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
         });
       }
       await performSend({
+        answersFor: sendOpts?.answersFor,
         expectReply,
         files,
         idempotencyKey,

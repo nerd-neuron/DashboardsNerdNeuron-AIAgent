@@ -9,6 +9,11 @@ export { AgentImageLightbox, type AgentImageLightboxProps } from "./components/a
 export { AgentMentionAlerts, type AgentMentionAlertsProps } from "./components/agent-mention-alerts";
 export { AgentPanel, type AgentPanelProps } from "./components/agent-panel";
 export {
+  AgentQuestionCard,
+  type AgentQuestionCardProps,
+  formatQuestionAnswers,
+} from "./components/agent-question-card";
+export {
   AgentVisibilityControl,
   type AgentVisibilityControlProps,
 } from "./components/agent-visibility-control";
@@ -24,7 +29,11 @@ export { MessageItem, type MessageItemProps, type ReplyReference } from "./compo
 export { SearchView, type SearchViewProps } from "./components/search-view";
 export { TaskChecklist } from "./components/task-checklist";
 export { ThinkingIndicator, type ThinkingIndicatorProps } from "./components/thinking-indicator";
-export { ToolActivityGroup, type ToolActivityGroupProps } from "./components/tool-activity-group";
+export {
+  type AnswerQuestions,
+  ToolActivityGroup,
+  type ToolActivityGroupProps,
+} from "./components/tool-activity-group";
 export { ToolApprovalCard, type ToolApprovalCardProps } from "./components/tool-approval-card";
 export { defineAgentConfig } from "./config";
 export {
@@ -70,7 +79,9 @@ export type {
   AgentContextConfig,
   AgentMessage,
   AgentModeSchemas,
+  AgentPageContext,
   AgentPageMapping,
+  AgentQuestion,
   AgentPublicConfig,
   AgentRealtimeEvent,
   AgentStreamEvent,
@@ -96,6 +107,10 @@ export type {
   MessageSender,
   ParticipantRole,
   PendingApproval,
+  QuestionAnswer,
+  QuestionAnswers,
+  QuestionOption,
+  QuestionsBlock,
   SearchResult,
   SendOptions,
   TableBlock,

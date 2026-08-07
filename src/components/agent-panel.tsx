@@ -51,6 +51,7 @@ import { motion } from "motion/react";
 import * as React from "react";
 
 import { AgentApiProvider } from "../api-context";
+import { stripAttachmentNoise } from "../attachment-noise";
 import { buildAgentDeepLink } from "../deep-link";
 import { acceptAttribute, attachmentsEnabled, validateFile, type MediaCapabilities } from "../file-support";
 import { AGENT_MENTION_ID, type MentionItem } from "../mention";
@@ -103,9 +104,45 @@ function buildMessageLink(conversationId: string | null, message: AgentMessage):
  */
 
 
-/** One-line snippet of a message body for reply chips / references. */
-function messageSnippet(message: AgentMessage, max = 80): string {
-  return (message.content ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+/**
+ * One-line snippet of a message body for reply chips / references.
+ *
+ * Uses the same text the bubble shows, not the raw content: quoting the download
+ * link the transcript strips would put the noise straight back on screen. When a
+ * reply has no text of its own (its whole body was that link, above a file card),
+ * the message is described by what it produced instead of quoted as nothing.
+ */
+function messageSnippet(message: AgentMessage, max = 80, all: AgentMessage[] = []): string {
+  const text = stripAttachmentNoise(message.content ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return (text || describeTurnArtifact(message, all)).slice(0, max);
+}
+
+/**
+ * What a text-less reply target actually produced: "PDF · Attendees".
+ *
+ * Blocks live on the TOOL messages of a turn, never on the assistant message, so
+ * describing the file means walking back from the answer to the tools that built
+ * it — stopping at the previous user message, which is where the turn began.
+ */
+function describeTurnArtifact(message: AgentMessage, all: AgentMessage[]): string {
+  const index = all.findIndex((candidate) => candidate.id === message.id);
+  if (index === -1) return "";
+  for (let cursor = index; cursor >= 0; cursor -= 1) {
+    const candidate = all[cursor];
+    if (cursor !== index && candidate.role === "user") break; // start of the turn
+    for (const block of candidate.blocks ?? []) {
+      if (block.type === "document") {
+        const label = block.title || block.filename || "File";
+        return block.format ? `${block.format.toUpperCase()} · ${label}` : label;
+      }
+      if (block.type === "table") return "Table";
+      if (block.type === "tasks") return "Checklist";
+      if (block.type === "questions") return "Question";
+    }
+  }
+  return "";
 }
 
 /** Human tooltip for the context meter, by fill state. */
@@ -271,10 +308,10 @@ export function AgentPanel({
         authorName: replyAuthorName(target),
         deleted: Boolean(target.deleted),
         id: target.id,
-        snippet: messageSnippet(target),
+        snippet: messageSnippet(target, 80, chat.messages),
       };
     },
-    [messagesById, replyAuthorName],
+    [chat.messages, messagesById, replyAuthorName],
   );
 
   const jumpToMessage = React.useCallback((messageId: string) => {
@@ -1074,8 +1111,10 @@ export function AgentPanel({
                 <span className="font-medium text-foreground/80">
                   Replying to {replyAuthorName(chat.replyingTo)}
                 </span>
-                {messageSnippet(chat.replyingTo, 60) ? (
-                  <span className="ml-1.5 text-muted-foreground">{messageSnippet(chat.replyingTo, 60)}</span>
+                {messageSnippet(chat.replyingTo, 60, chat.messages) ? (
+                  <span className="ml-1.5 text-muted-foreground">
+                    {messageSnippet(chat.replyingTo, 60, chat.messages)}
+                  </span>
                 ) : null}
               </div>
               <button

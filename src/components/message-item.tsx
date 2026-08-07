@@ -514,14 +514,17 @@ export function MessageItem({
   }
 
   if (message.role === "assistant") {
-    // Guard on the text we actually RENDER, not the raw content. When the model's
-    // whole reply was a download link, stripping it leaves nothing — and an empty
-    // bubble under the file card is worse than no bubble at all. The card already
-    // says everything: name, format, size, download.
-    if (!shown.trim()) return null;
+    // Nothing was ever said (a turn that only ran tools) → render nothing at all.
+    if (!message.content || !message.content.trim()) return null;
+    // There WAS a reply, but stripping the download link emptied it. Drop the
+    // bubble — an empty box under the file card is worse than no box — and keep
+    // everything else, because the message still exists and has to stay
+    // replyable, reactable and linkable.
+    const hasText = shown.trim().length > 0;
     return (
       <ChatMessage className="group" from="assistant">
         {replyTo ? <ReplyChip align="start" onJumpTo={onJumpTo} reference={replyTo} /> : null}
+        {hasText ? (
         <ChatMessageBubble from="assistant">
           {/* Click any image the markdown rendered (e.g. an avatar/logo shown in
               a table cell) to open it full-size. The <img> tags belong to the
@@ -540,6 +543,7 @@ export function MessageItem({
             <Markdown>{displayed}</Markdown>
           </div>
         </ChatMessageBubble>
+        ) : null}
         <ReactionPills
           align="start"
           onReact={onReact ? (emoji) => onReact(message, emoji) : undefined}

@@ -108,13 +108,16 @@ export function AgentQuestionCard({ block, onSubmit, readOnly = false }: AgentQu
   // "Other" is per-question local state until submit: it is a choice *and* a text.
   const [otherPicked, setOtherPicked] = React.useState<Record<string, boolean>>({});
   const [otherText, setOtherText] = React.useState<Record<string, string>>({});
-  const [sent, setSent] = React.useState(false);
+  // What was submitted, kept so the locked card shows the real answers straight
+  // away — including free-text ones, which live outside `answers` until collected.
+  const [collected, setCollected] = React.useState<QuestionAnswers | null>(null);
+  const sent = collected !== null;
 
   if (questions.length === 0) return null;
 
   // ---- answered / read-only: the record of the exchange -------------------
   if (locked || sent) {
-    const stored = block.answers ?? answers;
+    const stored = block.answers ?? collected ?? answers;
     return (
       <div className="w-full max-w-full rounded-xl border border-border bg-card p-3 shadow-xs">
         <div className="mb-2 flex items-center gap-1.5 font-medium text-sm">
@@ -143,9 +146,12 @@ export function AgentQuestionCard({ block, onSubmit, readOnly = false }: AgentQu
   // ---- interactive: one question at a time --------------------------------
   const question: AgentQuestion = questions[Math.min(index, questions.length - 1)];
   const multi = Boolean(question.multi_select);
-  const allowOther = question.allow_other !== false;
+  // A question with no options is an open one — the box is the answer, not a
+  // choice the user has to unlock by picking "Other" first.
+  const freeText = question.options.length === 0;
+  const allowOther = question.allow_other !== false && !freeText;
   const current = answers[question.id];
-  const pickedOther = Boolean(otherPicked[question.id]);
+  const pickedOther = freeText || Boolean(otherPicked[question.id]);
   const text = otherText[question.id] ?? "";
   const ready = isAnswered(current, text, pickedOther);
   const isLast = index === questions.length - 1;
@@ -182,7 +188,7 @@ export function AgentQuestionCard({ block, onSubmit, readOnly = false }: AgentQu
       const selected = answers[item.id]?.selected ?? [];
       const typed = (otherText[item.id] ?? "").trim();
       const entry: QuestionAnswer = { selected };
-      if (otherPicked[item.id] && typed) entry.other = typed;
+      if ((otherPicked[item.id] || item.options.length === 0) && typed) entry.other = typed;
       result[item.id] = entry;
     }
     return result;
@@ -194,8 +200,9 @@ export function AgentQuestionCard({ block, onSubmit, readOnly = false }: AgentQu
       setIndex((value) => value + 1);
       return;
     }
-    setSent(true); // lock at once — a second submit would post the answers twice
-    onSubmit?.(collect());
+    const result = collect();
+    setCollected(result); // locks at once — a second submit would post twice
+    onSubmit?.(result);
   };
 
   return (
@@ -216,6 +223,23 @@ export function AgentQuestionCard({ block, onSubmit, readOnly = false }: AgentQu
       {multi ? <p className="mb-2 text-muted-foreground text-xs">Pick as many as apply.</p> : null}
 
       <div className="flex flex-col gap-1.5">
+        {freeText ? (
+          <Textarea
+            // eslint-disable-next-line jsx-a11y/no-autofocus
+            autoFocus
+            aria-label="Your answer"
+            className="min-h-16 text-sm"
+            onChange={(event) => setOtherText((prev) => ({ ...prev, [question.id]: event.target.value }))}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+                event.preventDefault();
+                advance();
+              }
+            }}
+            placeholder="Type your answer…"
+            value={text}
+          />
+        ) : null}
         {question.options.map((option) => (
           <OptionRow
             checked={(current?.selected ?? []).includes(option.label)}

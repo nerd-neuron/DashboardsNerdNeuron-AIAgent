@@ -128,6 +128,13 @@ appears; submitting posts the answers as an ordinary message (so they are part o
 conversation) and locks the card, which then shows what was chosen — including after a
 reload, and for everyone in a shared conversation.
 
+A question with no options renders as a plain text box, so an open question ("what
+are you actually trying to decide?") works the same way. The backend normalizes
+whatever shape the model sent (bare strings, `choices` instead of `options`, a
+hoisted `multi_select`) rather than dropping the question, and refuses a tool call
+repeated with identical arguments — a mis-shaped ask used to retry until the
+iteration cap and fill the transcript with cards nobody could answer.
+
 Nothing to wire: `AgentWidget`/`AgentPanel` handle it. `AgentQuestionCard` and
 `formatQuestionAnswers` are exported for custom shells.
 

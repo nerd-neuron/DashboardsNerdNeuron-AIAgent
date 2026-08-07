@@ -410,6 +410,10 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
   const [messages, setMessages] = React.useState<AgentMessage[]>([]);
   const [pendingApprovals, setPendingApprovals] = React.useState<PendingApproval[]>([]);
   const [sending, setSending] = React.useState(false);
+  // Read by callbacks that must not start a second turn while one is in flight
+  // (resume-on-open), without re-creating them on every keystroke of state change.
+  const sendingRef = React.useRef(false);
+  sendingRef.current = sending;
   const [resolvingApprovalId, setResolvingApprovalId] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [currentConversation, setCurrentConversation] = React.useState<CurrentConversation | null>(null);
@@ -878,6 +882,7 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
   const performSend = React.useCallback(
     async (params: PerformSendParams) => {
       const { expectReply, files, idempotencyKey, mentionUserIds, targetConversationId, text } = params;
+      sendingRef.current = true; // synchronous, so a resume-on-open can't slip in
       setSending(true);
       setError(null);
       setExpectingReply(expectReply);
@@ -1167,9 +1172,14 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
    */
   const resumeInterruptedTurn = React.useCallback(
     async (id: string) => {
+      // Never alongside a turn this tab is already running: mid-stream, the stored
+      // conversation looks exactly like one whose answer died, and resuming it
+      // produced a second answer stacked under the first.
+      if (sendingRef.current) return;
       if (resumedRef.current.has(id)) return;
       resumedRef.current.add(id);
       setExpectingReply(true);
+      sendingRef.current = true;
       setSending(true);
       const controller = new AbortController();
       abortRef.current = controller;

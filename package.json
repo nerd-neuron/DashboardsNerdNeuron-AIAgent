@@ -1,7 +1,7 @@
 {
   "name": "@cntyclub/agent-react",
-  "version": "0.35.0",
-  "description": "Embeddable AI agent chat widget for Country Club dashboards \u2014 floating button, popup panel, fullscreen Agent Mode, MCP tool approvals, and paginated result tables. Built exclusively on @cntyclub/ui-react.",
+  "version": "0.35.1",
+  "description": "Embeddable AI agent chat widget for Country Club dashboards — floating button, popup panel, fullscreen Agent Mode, MCP tool approvals, and paginated result tables. Built exclusively on @cntyclub/ui-react.",
   "type": "module",
   "sideEffects": false,
   "main": "./src/index.ts",

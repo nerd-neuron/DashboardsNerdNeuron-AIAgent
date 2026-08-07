@@ -88,6 +88,35 @@ function appendDashboard(form: FormData, config: AgentConfig): void {
   if (body.page_context) form.append("page_context", JSON.stringify(body.page_context));
 }
 
+/**
+ * Turn an error body into something a human can act on.
+ *
+ * DRF sends a *field* validation error as `{field: ["message", …]}` — no `detail`
+ * and no `message` — so reading only those two keys reduced a precise complaint to
+ * "Request failed (400)". That cost a real debugging session: the host dashboard's
+ * operating guide had grown past the API's length limit for `client_instructions`,
+ * every message 400'd, and nothing on screen said which field or why.
+ */
+function errorDetail(payload: Record<string, unknown>, status: number): string {
+  const direct = (payload.detail as string) || (payload.message as string);
+  if (typeof direct === "string" && direct.trim()) return direct;
+
+  // Field errors: name the field, since "no more than 8000 characters" alone
+  // does not say WHICH field is too long.
+  const fields = Object.entries(payload)
+    .map(([field, value]) => {
+      const text = Array.isArray(value)
+        ? value.filter((v) => typeof v === "string").join(" ")
+        : typeof value === "string"
+          ? value
+          : "";
+      return text.trim() ? `${field}: ${text.trim()}` : "";
+    })
+    .filter(Boolean);
+
+  return fields.length ? fields.join("; ") : `Request failed (${status})`;
+}
+
 export class AgentApiError extends Error {
   status: number;
   /** The error body as sent, when there was one — some refusals carry a `code`
@@ -159,11 +188,7 @@ export class AgentApiClient {
     }
 
     if (!response.ok) {
-      const detail =
-        (payload.detail as string) ||
-        (payload.message as string) ||
-        `Request failed (${response.status})`;
-      throw new AgentApiError(detail, response.status, payload);
+      throw new AgentApiError(errorDetail(payload, response.status), response.status, payload);
     }
     return payload as T;
   }
@@ -373,13 +398,14 @@ export class AgentApiClient {
 
     if (!response.ok || !response.body) {
       let detail = `Request failed (${response.status})`;
+      let payload: Record<string, unknown> | undefined;
       try {
-        const payload = (await response.json()) as Record<string, unknown>;
-        detail = (payload.detail as string) || (payload.message as string) || detail;
+        payload = (await response.json()) as Record<string, unknown>;
+        detail = errorDetail(payload, response.status);
       } catch {
         // non-JSON / empty body
       }
-      throw new AgentApiError(detail, response.status || 0);
+      throw new AgentApiError(detail, response.status || 0, payload);
     }
 
     const reader = response.body.getReader();

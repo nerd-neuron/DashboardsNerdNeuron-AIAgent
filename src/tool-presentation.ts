@@ -10,6 +10,7 @@ const LOCAL_TOOL_TITLES: Record<string, string> = {
   create_document: "Prepared a file",
   // Without an entry the fallback strips the first word and shows "records".
   export_records: "Built the export file",
+  find_records: "Searched every record fetched",
   read_attachment: "Read your file",
   update_tasks: "Updated the checklist",
 };

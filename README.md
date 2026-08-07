@@ -128,6 +128,13 @@ appears; submitting posts the answers as an ordinary message (so they are part o
 conversation) and locks the card, which then shows what was chosen — including after a
 reload, and for everyone in a shared conversation.
 
+Option labels are rewritten for reading before they are shown: models hand back their
+own field names (`vp_senior_dir`, `checked_in`, `dm_titles`), and a question a person is
+being asked should not look like a database column, so underscores go, known
+abbreviations are spelled out ("VP senior director", "C-suite", "DM titles") and the
+model's own duplicate "Other" is dropped. The wording shown is the wording sent back as
+the answer.
+
 A question with no options renders as a plain text box, so an open question ("what
 are you actually trying to decide?") works the same way. The backend normalizes
 whatever shape the model sent (bare strings, `choices` instead of `options`, a
@@ -137,6 +144,36 @@ iteration cap and fill the transcript with cards nobody could answer.
 
 Nothing to wire: `AgentWidget`/`AgentPanel` handle it. `AgentQuestionCard` and
 `formatQuestionAnswers` are exported for custom shells.
+
+## Editing a generated file
+
+A CSV the agent produced is a starting point, not a verdict, so the document card opens
+into an editor: the file renders as a real table, clicking a cell edits it (Tab across,
+Enter down), rows can be added or deleted, and **Save** publishes a new version and
+re-renders the download. Text and Markdown files open in a plain editor; DOCX and PDF
+stay preview + download.
+
+Every save is a version. **History** lists them newest first — who saved it, when, and
+what changed ("2 row(s) added, 1 row(s) edited") — and **Restore** brings an earlier body
+back as a *new* version, so going back is itself recorded rather than erasing anything.
+Saving unchanged text creates nothing. In a shared conversation any participant who can
+post can edit, and the card in the transcript follows the file: reopen the chat later and
+you see the current version, not the body the agent first generated.
+
+Nothing to wire — the card handles it (`AgentPanel` provides the API client via
+`AgentApiProvider`). `parseCsv` / `toCsv` / `normalizeGrid` are exported if you need to
+work with the same CSV round-trip elsewhere.
+
+## Finishing an interrupted answer
+
+A streamed turn lives inside its HTTP request, so reloading the page mid-answer used to
+leave the tool chips that had already run with no reply under them — wait for the turn to
+finish and the same reload showed everything, which is exactly the shape of the bug. The
+backend now reports `resumable` when a conversation's last turn is still owed an ending
+(a user message with no answer, a dangling tool result, tool calls that never ran), and
+opening the conversation quietly finishes it. It stays a no-op when an approval or a
+question card is waiting — those are the user's move, not the agent's — and it is
+attempted once per conversation per session.
 
 ## When a conversation is gone
 

@@ -1,14 +1,51 @@
 "use client";
 
-import { Button, cn } from "@cntyclub/ui-react";
-import { DownloadIcon, FileTextIcon, Maximize2Icon, XIcon } from "lucide-react";
+import {
+  Badge,
+  Button,
+  cn,
+  Spinner,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+  Textarea,
+} from "@cntyclub/ui-react";
+import {
+  DownloadIcon,
+  FileTextIcon,
+  HistoryIcon,
+  Maximize2Icon,
+  PlusIcon,
+  RotateCcwIcon,
+  SaveIcon,
+  Trash2Icon,
+  XIcon,
+} from "lucide-react";
 import * as React from "react";
 
+import { useAgentApi } from "../api-context";
+import { normalizeGrid, parseCsv, toCsv } from "../csv";
 import { formatBytes } from "../file-support";
-import type { DocumentBlock } from "../types";
+import { formatDayTime } from "../message-time";
+import type { AgentDocument, DocumentBlock, DocumentVersion } from "../types";
 
-function DownloadButton({ block, size = "sm" }: { block: DocumentBlock; size?: "sm" | "icon-sm" }) {
-  if (!block.download_url) {
+/** Rows the editor will render at once. Past this, the grid is the wrong tool
+ *  and the file wants a spreadsheet — editing stays available on what is shown. */
+const MAX_EDITABLE_ROWS = 500;
+
+function DownloadButton({
+  filename,
+  size = "sm",
+  url,
+}: {
+  filename: string;
+  size?: "sm" | "icon-sm";
+  url?: string | null;
+}) {
+  if (!url) {
     return (
       <Button disabled size={size} variant="outline">
         {size === "icon-sm" ? <DownloadIcon /> : <><DownloadIcon /> Download</>}
@@ -19,7 +56,7 @@ function DownloadButton({ block, size = "sm" }: { block: DocumentBlock; size?: "
     <Button
       render={
         // eslint-disable-next-line jsx-a11y/anchor-has-content
-        <a download={block.filename} href={block.download_url} rel="noopener noreferrer" target="_blank" />
+        <a download={filename} href={url} rel="noopener noreferrer" target="_blank" />
       }
       size={size}
       variant={size === "icon-sm" ? "outline" : "default"}
@@ -30,48 +67,484 @@ function DownloadButton({ block, size = "sm" }: { block: DocumentBlock; size?: "
   );
 }
 
-/** Fullscreen preview overlay (viewport-fixed) with a download action. */
-function DocumentViewer({ block, onClose }: { block: DocumentBlock; onClose: () => void }) {
+// --------------------------------------------------------------- CSV editing
+
+/**
+ * The CSV as a table you can actually work in: click a cell to edit it, Tab
+ * across, Enter down, add or remove rows. Only the focused cell becomes an
+ * input — a grid of hundreds of live inputs is slow and makes the whole file
+ * look like a form.
+ */
+function CsvGrid({
+  grid,
+  onChange,
+  readOnly,
+}: {
+  grid: string[][];
+  onChange: (next: string[][]) => void;
+  readOnly: boolean;
+}) {
+  const [editing, setEditing] = React.useState<{ row: number; col: number } | null>(null);
+  const [draft, setDraft] = React.useState("");
+  const inputRef = React.useRef<HTMLInputElement | null>(null);
+
+  const header = grid[0] ?? [];
+  const body = grid.slice(1);
+  const shown = body.slice(0, MAX_EDITABLE_ROWS);
+  const hidden = body.length - shown.length;
+
   React.useEffect(() => {
-    const onKey = (event: KeyboardEvent) => event.key === "Escape" && onClose();
+    if (editing) inputRef.current?.focus();
+  }, [editing]);
+
+  const openCell = (row: number, col: number) => {
+    if (readOnly) return;
+    setDraft(grid[row]?.[col] ?? "");
+    setEditing({ col, row });
+  };
+
+  const commit = (move?: "right" | "down") => {
+    if (!editing) return;
+    const next = grid.map((row) => [...row]);
+    next[editing.row][editing.col] = draft;
+    onChange(next);
+    if (move === "right" && editing.col + 1 < header.length) openCell(editing.row, editing.col + 1);
+    else if (move === "down" && editing.row + 1 < grid.length) openCell(editing.row + 1, editing.col);
+    else setEditing(null);
+  };
+
+  const addRow = () => onChange([...grid, Array(Math.max(header.length, 1)).fill("")]);
+  const removeRow = (index: number) => onChange(grid.filter((_, i) => i !== index));
+
+  return (
+    <div className="w-full">
+      <div className="w-full overflow-x-auto rounded-xl border border-border">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead className="w-10 text-right text-muted-foreground">#</TableHead>
+              {header.map((cell, col) => (
+                <TableHead
+                  className={cn(!readOnly && "cursor-text")}
+                  key={`h-${col}`}
+                  onClick={() => openCell(0, col)}
+                >
+                  {editing?.row === 0 && editing.col === col ? (
+                    <CellInput
+                      draft={draft}
+                      inputRef={inputRef}
+                      onCancel={() => setEditing(null)}
+                      onChange={setDraft}
+                      onCommit={commit}
+                    />
+                  ) : (
+                    cell || <span className="text-muted-foreground">—</span>
+                  )}
+                </TableHead>
+              ))}
+              {readOnly ? null : <TableHead className="w-10" />}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {shown.map((row, index) => {
+              const rowIndex = index + 1; // grid coordinates include the header
+              return (
+                <TableRow key={`r-${rowIndex}`}>
+                  <TableCell className="text-right text-muted-foreground text-xs tabular-nums">{rowIndex}</TableCell>
+                  {header.map((_, col) => (
+                    <TableCell
+                      className={cn("align-top", !readOnly && "cursor-text")}
+                      key={`c-${rowIndex}-${col}`}
+                      onClick={() => openCell(rowIndex, col)}
+                    >
+                      {editing?.row === rowIndex && editing.col === col ? (
+                        <CellInput
+                          draft={draft}
+                          inputRef={inputRef}
+                          onCancel={() => setEditing(null)}
+                          onChange={setDraft}
+                          onCommit={commit}
+                        />
+                      ) : (
+                        row[col] || <span className="text-muted-foreground">—</span>
+                      )}
+                    </TableCell>
+                  ))}
+                  {readOnly ? null : (
+                    <TableCell>
+                      <Button
+                        aria-label={`Delete row ${rowIndex}`}
+                        onClick={() => removeRow(rowIndex)}
+                        size="icon-sm"
+                        variant="ghost"
+                      >
+                        <Trash2Icon />
+                      </Button>
+                    </TableCell>
+                  )}
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      </div>
+      <div className="mt-2 flex items-center gap-2">
+        {readOnly ? null : (
+          <Button onClick={addRow} size="sm" variant="outline">
+            <PlusIcon /> Add row
+          </Button>
+        )}
+        <span className="text-muted-foreground text-xs">
+          {body.length} row{body.length === 1 ? "" : "s"}
+          {hidden > 0 ? ` · +${hidden} more not shown — download the file for all of them` : ""}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function CellInput({
+  draft,
+  inputRef,
+  onCancel,
+  onChange,
+  onCommit,
+}: {
+  draft: string;
+  inputRef: React.MutableRefObject<HTMLInputElement | null>;
+  onCancel: () => void;
+  onChange: (value: string) => void;
+  onCommit: (move?: "right" | "down") => void;
+}) {
+  return (
+    <input
+      className="w-full min-w-24 rounded-md border border-primary bg-background px-1.5 py-1 text-sm outline-none"
+      onBlur={() => onCommit()}
+      onChange={(event) => onChange(event.target.value)}
+      onClick={(event) => event.stopPropagation()}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          onCommit("down");
+        } else if (event.key === "Tab") {
+          event.preventDefault();
+          onCommit("right");
+        } else if (event.key === "Escape") {
+          event.preventDefault();
+          onCancel();
+        }
+      }}
+      ref={inputRef}
+      value={draft}
+    />
+  );
+}
+
+// ------------------------------------------------------------------- history
+
+function VersionHistory({
+  busy,
+  onRestore,
+  versions,
+}: {
+  busy: boolean;
+  onRestore?: (version: number) => void;
+  versions: DocumentVersion[] | null;
+}) {
+  if (versions === null) {
+    return (
+      <div className="flex items-center gap-2 p-4 text-muted-foreground text-sm">
+        <Spinner className="size-4" /> Loading history…
+      </div>
+    );
+  }
+  if (versions.length === 0) {
+    return <p className="p-4 text-muted-foreground text-sm">No history yet.</p>;
+  }
+  return (
+    <ul className="divide-y divide-border/72">
+      {versions.map((entry) => (
+        <li className="flex items-start gap-2 px-3 py-2.5" key={entry.version}>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5">
+              <span className="font-medium text-sm">v{entry.version}</span>
+              {entry.is_current ? <Badge variant="secondary">Current</Badge> : null}
+            </div>
+            <div className="truncate text-muted-foreground text-xs">
+              {entry.author} · {formatDayTime(entry.created_at)}
+            </div>
+            <div className="text-muted-foreground text-xs">{entry.summary}</div>
+          </div>
+          {entry.is_current || !onRestore ? null : (
+            <Button disabled={busy} onClick={() => onRestore(entry.version)} size="sm" variant="outline">
+              <RotateCcwIcon /> Restore
+            </Button>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// -------------------------------------------------------------------- viewer
+
+/**
+ * Fullscreen document view. CSV and text files open in an editor (with a saved
+ * history behind them); DOCX/PDF are rendered binaries, so they stay a preview
+ * plus a download.
+ */
+function DocumentViewer({ block, onClose }: { block: DocumentBlock; onClose: () => void }) {
+  const api = useAgentApi();
+  const [document, setDocument] = React.useState<AgentDocument | null>(null);
+  const [grid, setGrid] = React.useState<string[][] | null>(null);
+  const [text, setText] = React.useState<string>("");
+  const [dirty, setDirty] = React.useState(false);
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const [historyOpen, setHistoryOpen] = React.useState(false);
+  const [versions, setVersions] = React.useState<DocumentVersion[] | null>(null);
+
+  const isCsv = (document?.format ?? block.format) === "csv";
+  const canEdit = Boolean(document?.can_edit);
+
+  const load = React.useCallback(
+    (content: string) => {
+      if ((document?.format ?? block.format) === "csv") setGrid(normalizeGrid(parseCsv(content)));
+      else setText(content);
+      setDirty(false);
+    },
+    [block.format, document?.format],
+  );
+
+  // Pull the live body: the block was written when the message was, and the
+  // file may have been edited since (by anyone in a shared conversation).
+  React.useEffect(() => {
+    let cancelled = false;
+    if (!api) {
+      if (block.format === "csv") setGrid(normalizeGrid(parseCsv(block.preview ?? "")));
+      else setText(block.preview ?? "");
+      return;
+    }
+    api
+      .getDocument(block.document_id)
+      .then((result) => {
+        if (cancelled) return;
+        setDocument(result.document);
+        if (result.document.format === "csv") setGrid(normalizeGrid(parseCsv(result.content)));
+        else setText(result.content);
+        setDirty(false);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        // Fall back to the stored preview rather than an empty screen.
+        if (block.format === "csv") setGrid(normalizeGrid(parseCsv(block.preview ?? "")));
+        else setText(block.preview ?? "");
+        setError("Could not load the latest version — showing the preview.");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [api, block.document_id, block.format, block.preview]);
+
+  React.useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !dirty) onClose();
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [dirty, onClose]);
+
+  const currentContent = () => (isCsv ? toCsv(grid ?? []) : text);
+
+  const refreshHistory = React.useCallback(() => {
+    if (!api) return;
+    setVersions(null);
+    api
+      .listDocumentVersions(block.document_id)
+      .then((result) => setVersions(result.versions))
+      .catch(() => setVersions([]));
+  }, [api, block.document_id]);
+
+  const toggleHistory = () => {
+    const next = !historyOpen;
+    setHistoryOpen(next);
+    if (next) refreshHistory();
+  };
+
+  const save = async () => {
+    if (!api) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await api.saveDocument(block.document_id, currentContent());
+      setDocument(result.document);
+      setDirty(false);
+      if (historyOpen) refreshHistory();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save the file.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const restore = async (version: number) => {
+    if (!api) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await api.restoreDocumentVersion(block.document_id, version);
+      setDocument(result.document);
+      if (typeof result.content === "string") load(result.content);
+      refreshHistory();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not restore that version.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const title = document?.title || block.title || document?.filename || block.filename;
+  const format = document?.format ?? block.format;
+  const sizeBytes = document?.size_bytes ?? block.size_bytes;
+  const version = document?.version ?? block.version ?? 1;
 
   return (
     <div aria-modal="true" className="fixed inset-0 z-[60] flex flex-col bg-background" role="dialog">
       <div className="flex shrink-0 items-center gap-2 border-border/72 border-b px-4 py-3">
         <FileTextIcon className="size-4 shrink-0 text-muted-foreground" />
         <div className="min-w-0 flex-1">
-          <div className="truncate font-medium text-sm">{block.title || block.filename}</div>
-          <div className="text-muted-foreground text-xs uppercase">
-            {block.format}
-            {block.size_bytes ? ` · ${formatBytes(block.size_bytes)}` : ""}
+          <div className="truncate font-medium text-sm">{title}</div>
+          <div className="text-muted-foreground text-xs">
+            <span className="uppercase">{format}</span>
+            {sizeBytes ? ` · ${formatBytes(sizeBytes)}` : ""}
+            {version > 1 ? ` · v${version}` : ""}
+            {dirty ? " · unsaved changes" : ""}
           </div>
         </div>
-        <DownloadButton block={block} />
+        {api ? (
+          <Button aria-label="Version history" onClick={toggleHistory} size="sm" variant={historyOpen ? "secondary" : "ghost"}>
+            <HistoryIcon /> History
+          </Button>
+        ) : null}
+        {canEdit ? (
+          <Button disabled={!dirty || busy} onClick={save} size="sm">
+            {busy ? <Spinner className="size-4" /> : <SaveIcon />} Save
+          </Button>
+        ) : null}
+        <DownloadButton filename={document?.filename ?? block.filename} url={document?.download_url ?? block.download_url} />
         <Button aria-label="Close preview" onClick={onClose} size="icon-sm" variant="ghost">
           <XIcon />
         </Button>
       </div>
-      <div className="min-h-0 flex-1 overflow-auto p-4">
-        <pre className="mx-auto max-w-3xl whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-foreground">
-          {block.preview || "(no preview available — download to view)"}
-          {block.preview_truncated ? "\n\n… preview truncated. Download for the full file." : ""}
-        </pre>
+
+      {error ? <p className="shrink-0 bg-destructive/8 px-4 py-2 text-destructive text-xs">{error}</p> : null}
+
+      <div className="flex min-h-0 flex-1">
+        <div className="min-h-0 flex-1 overflow-auto p-4">
+          {isCsv ? (
+            grid === null ? (
+              <div className="flex items-center gap-2 text-muted-foreground text-sm">
+                <Spinner className="size-4" /> Loading…
+              </div>
+            ) : (
+              <CsvGrid
+                grid={grid}
+                onChange={(next) => {
+                  setGrid(next);
+                  setDirty(true);
+                }}
+                readOnly={!canEdit}
+              />
+            )
+          ) : canEdit ? (
+            <Textarea
+              className="min-h-[60vh] font-mono text-xs"
+              onChange={(event) => {
+                setText(event.target.value);
+                setDirty(true);
+              }}
+              value={text}
+            />
+          ) : (
+            <pre className="mx-auto max-w-3xl whitespace-pre-wrap break-words font-mono text-foreground text-xs leading-relaxed">
+              {text || block.preview || "(no preview available — download to view)"}
+              {block.preview_truncated && !text ? "\n\n… preview truncated. Download for the full file." : ""}
+            </pre>
+          )}
+        </div>
+        {historyOpen ? (
+          <aside className="w-72 shrink-0 overflow-auto border-border/72 border-l">
+            <div className="border-border/72 border-b px-3 py-2 font-medium text-sm">Change history</div>
+            <VersionHistory busy={busy} onRestore={canEdit ? restore : undefined} versions={versions} />
+          </aside>
+        ) : null}
       </div>
     </div>
   );
 }
 
+// ---------------------------------------------------------------------- card
+
+/** How many data rows the in-chat preview shows before deferring to the editor. */
+const PREVIEW_ROWS = 3;
+
 /**
- * Renders a generated document: a compact card with a short preview, an
- * expand-to-fullscreen button, and a download button. Clicking the preview or
- * expand opens the fullscreen viewer (download sits top-right there too).
+ * A compact preview of a CSV: the first rows as a real table. Whole rows only —
+ * a clipped half-row reads as a rendering bug, and the count below says plainly
+ * how much more is in there.
+ */
+function CsvPreview({ text, truncated }: { text: string; truncated?: boolean }) {
+  const grid = React.useMemo(() => normalizeGrid(parseCsv(text)), [text]);
+  if (grid.length === 0) return null;
+  const [header, ...body] = grid;
+  const shown = body.slice(0, PREVIEW_ROWS);
+  const hidden = body.length - shown.length;
+
+  return (
+    <div>
+      <div className="overflow-hidden">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              {header.map((cell, index) => (
+                <TableHead className="whitespace-nowrap" key={`ph-${index}`}>
+                  {cell}
+                </TableHead>
+              ))}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {shown.map((row, rowIndex) => (
+              <TableRow key={`pr-${rowIndex}`}>
+                {header.map((_, col) => (
+                  <TableCell className="whitespace-nowrap" key={`pc-${rowIndex}-${col}`}>
+                    {row[col] || "—"}
+                  </TableCell>
+                ))}
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+      {hidden > 0 || truncated ? (
+        <p className="px-3 py-1.5 text-muted-foreground text-xs">
+          {truncated ? "More rows in the file" : `+${hidden} more row${hidden === 1 ? "" : "s"}`} — open to see them all
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * A generated document in the transcript: a compact card with a preview (a real
+ * table for CSVs), an expand button that opens the editor, and a download.
  */
 export function DocumentCard({ block }: { block: DocumentBlock }) {
   const [open, setOpen] = React.useState(false);
-  const previewLines = (block.preview || "").split("\n").slice(0, 6).join("\n");
+  const preview = block.preview || "";
+  const isCsv = block.format === "csv";
+  const previewLines = preview.split("\n").slice(0, 6).join("\n");
+  const version = block.version ?? 1;
 
   return (
     <div className="w-full max-w-full overflow-hidden rounded-xl border border-border bg-card shadow-xs">
@@ -81,27 +554,30 @@ export function DocumentCard({ block }: { block: DocumentBlock }) {
         </span>
         <div className="min-w-0 flex-1">
           <div className="truncate font-medium text-sm">{block.title || block.filename}</div>
-          <div className="text-muted-foreground text-xs uppercase">
-            {block.format}
+          <div className="text-muted-foreground text-xs">
+            <span className="uppercase">{block.format}</span>
             {block.size_bytes ? ` · ${formatBytes(block.size_bytes)}` : ""}
+            {version > 1 ? ` · edited (v${version})` : ""}
           </div>
         </div>
-        <Button aria-label="Preview" onClick={() => setOpen(true)} size="icon-sm" variant="ghost">
+        <Button aria-label="Open document" onClick={() => setOpen(true)} size="icon-sm" variant="ghost">
           <Maximize2Icon />
         </Button>
-        <DownloadButton block={block} size="icon-sm" />
+        <DownloadButton filename={block.filename} size="icon-sm" url={block.download_url} />
       </div>
-      {previewLines ? (
+      {preview ? (
         <button
-          className={cn(
-            "block w-full cursor-pointer px-3 py-2 text-left transition-colors hover:bg-accent/40",
-          )}
+          className="block w-full cursor-pointer text-left transition-colors hover:bg-accent/40"
           onClick={() => setOpen(true)}
           type="button"
         >
-          <pre className="max-h-28 overflow-hidden whitespace-pre-wrap break-words font-mono text-[11px] leading-snug text-muted-foreground">
-            {previewLines}
-          </pre>
+          {isCsv ? (
+            <CsvPreview text={preview} truncated={block.preview_truncated} />
+          ) : (
+            <pre className="max-h-28 overflow-hidden whitespace-pre-wrap break-words px-3 py-2 font-mono text-[11px] text-muted-foreground leading-snug">
+              {previewLines}
+            </pre>
+          )}
         </button>
       ) : null}
       {open ? <DocumentViewer block={block} onClose={() => setOpen(false)} /> : null}

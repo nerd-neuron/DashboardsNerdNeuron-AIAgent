@@ -4,6 +4,7 @@ import { Button, cn, Textarea } from "@cntyclub/ui-react";
 import { CheckIcon, CircleHelpIcon, PencilLineIcon } from "lucide-react";
 import * as React from "react";
 
+import { humanizeLabel } from "../label";
 import type { AgentQuestion, QuestionAnswer, QuestionAnswers, QuestionsBlock } from "../types";
 
 /** The pseudo-label the free-text choice is filed under while answering. */
@@ -19,6 +20,24 @@ export interface AgentQuestionCardProps {
   onSubmit?: (answers: QuestionAnswers) => void;
   /** Show the questions without letting them be answered. */
   readOnly?: boolean;
+}
+
+/** An option the card already provides. Two "Other" rows means one that does nothing. */
+const REDUNDANT_OTHER = /^(other|something else|none of (these|the above)|custom)\b/i;
+
+/**
+ * The questions as a person should read them: labels rewritten out of
+ * `snake_case`, the model's own duplicate "Other" dropped, sentence-cased text.
+ */
+function forReading(questions: AgentQuestion[]): AgentQuestion[] {
+  return questions.map((question) => ({
+    ...question,
+    header: humanizeLabel(question.header ?? ""),
+    options: (question.options ?? [])
+      .filter((option) => !REDUNDANT_OTHER.test(option.label ?? ""))
+      .map((option) => ({ ...option, label: humanizeLabel(option.label ?? "") })),
+    question: question.question ? question.question[0].toUpperCase() + question.question.slice(1) : "",
+  }));
 }
 
 /** Human summary of one answer, for the answered state. */
@@ -99,7 +118,9 @@ function OptionRow({
  * part of the conversation, not a modal that vanishes).
  */
 export function AgentQuestionCard({ block, onSubmit, readOnly = false }: AgentQuestionCardProps) {
-  const questions = block.questions ?? [];
+  // Read the questions as a person would see them, not as the model typed them.
+  // Done here so the wording shown IS the wording sent back as the answer.
+  const questions = React.useMemo(() => forReading(block.questions ?? []), [block.questions]);
   const submitted = Boolean(block.answers);
   const locked = readOnly || submitted || !onSubmit;
 
@@ -303,7 +324,7 @@ export function AgentQuestionCard({ block, onSubmit, readOnly = false }: AgentQu
 
 /** One line of "Header: what they picked" — how the answers reach the agent. */
 export function formatQuestionAnswers(block: QuestionsBlock, answers: QuestionAnswers): string {
-  const lines = (block.questions ?? []).map((question) => {
+  const lines = forReading(block.questions ?? []).map((question) => {
     const answer = answers[question.id];
     const parts = [...(answer?.selected ?? [])];
     if (answer?.other?.trim()) parts.push(answer.other.trim());

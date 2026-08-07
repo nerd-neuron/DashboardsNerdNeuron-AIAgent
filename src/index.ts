@@ -3,6 +3,9 @@
 // app's design tokens (light/dark follows the dashboard automatically).
 
 export { AgentApiClient, AgentApiError } from "./api-client";
+export { AgentApiProvider, useAgentApi } from "./api-context";
+export { normalizeGrid, parseCsv, toCsv } from "./csv";
+export { humanizeLabel } from "./label";
 export { AgentRealtimeClient, type RealtimeStatus } from "./realtime-client";
 export { AgentComposer, type AgentComposerProps } from "./components/agent-composer";
 export { AgentImageLightbox, type AgentImageLightboxProps } from "./components/agent-image-lightbox";
@@ -57,7 +60,7 @@ export {
   validateFile,
 } from "./file-support";
 export { groupMessages, type RenderItem, type ToolStep } from "./message-group";
-export { dayKey, formatDayLabel, messageClock } from "./message-time";
+export { dayKey, formatDayLabel, formatDayTime, messageClock } from "./message-time";
 export {
   deriveDetails,
   humanizeToolName,
@@ -77,6 +80,7 @@ export { useSmoothText } from "./use-smooth-text";
 export type {
   AgentConfig,
   AgentContextConfig,
+  AgentDocument,
   AgentMessage,
   AgentModeSchemas,
   AgentPageContext,
@@ -101,6 +105,7 @@ export type {
   DescribeToolCall,
   DocumentBlock,
   DocumentFormat,
+  DocumentVersion,
   MentionableUser,
   MentionNotification,
   MessageBlock,

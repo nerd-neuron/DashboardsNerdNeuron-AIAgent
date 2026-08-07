@@ -50,6 +50,7 @@ import {
 import { motion } from "motion/react";
 import * as React from "react";
 
+import { AgentApiProvider } from "../api-context";
 import { buildAgentDeepLink } from "../deep-link";
 import { acceptAttribute, attachmentsEnabled, validateFile, type MediaCapabilities } from "../file-support";
 import { AGENT_MENTION_ID, type MentionItem } from "../mention";
@@ -583,6 +584,9 @@ export function AgentPanel({
   const showThinking = busy && !replyStreaming && chat.expectingReply;
 
   return (
+    // The API client, for the parts of the tree that talk to the backend on
+    // their own (the document editor loads, saves and versions a file).
+    <AgentApiProvider config={config}>
     <div
       className={cn(
         "relative flex min-h-0 flex-col overflow-hidden bg-background text-foreground",
@@ -1114,6 +1118,7 @@ export function AgentPanel({
         </Chat>
       )}
     </div>
+    </AgentApiProvider>
   );
 }
 

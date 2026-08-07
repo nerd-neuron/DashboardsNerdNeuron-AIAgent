@@ -1,5 +1,6 @@
 import type {
   AgentConfig,
+  AgentDocument as AgentDocumentInfo,
   AgentMessage,
   AgentPublicConfig,
   AgentStreamEvent,
@@ -11,6 +12,7 @@ import type {
   ConversationMyState,
   ConversationParticipant,
   ConversationSummary,
+  DocumentVersion,
   MentionableUser,
   MentionNotification,
   MessageReaction,
@@ -211,6 +213,54 @@ export class AgentApiClient {
     });
   }
 
+  /**
+   * Finish a turn that died with a reloaded tab. A no-op (`resumed: false`)
+   * when nothing is owed, so it is safe to call whenever a conversation opens.
+   */
+  resumeTurn(conversationId: string): Promise<ChatResponse & { resumed?: boolean }> {
+    return this.request(`/agent-mode/conversations/${conversationId}/resume/`, {
+      body: { client_id: this.config.clientId, ...dashboardBody(this.config) },
+      method: "POST",
+    });
+  }
+
+  // -------------------------------------------------------------- documents
+
+  getDocument(documentId: string): Promise<{ document: AgentDocumentInfo; content: string }> {
+    return this.request(`/agent-mode/documents/${documentId}/`);
+  }
+
+  saveDocument(
+    documentId: string,
+    content: string,
+    summary?: string,
+  ): Promise<{ document: AgentDocumentInfo; content?: string; changed?: boolean; message?: string }> {
+    return this.request(`/agent-mode/documents/${documentId}/`, {
+      body: { client_id: this.config.clientId, content, summary },
+      method: "PUT",
+    });
+  }
+
+  listDocumentVersions(
+    documentId: string,
+  ): Promise<{ versions: DocumentVersion[]; current_version: number; can_edit: boolean }> {
+    return this.request(`/agent-mode/documents/${documentId}/versions/`);
+  }
+
+  getDocumentVersion(documentId: string, version: number): Promise<{ version: number; content: string }> {
+    return this.request(`/agent-mode/documents/${documentId}/versions/${version}/`);
+  }
+
+  restoreDocumentVersion(
+    documentId: string,
+    version: number,
+  ): Promise<{ document: AgentDocumentInfo; content?: string; changed?: boolean }> {
+    return this.request(`/agent-mode/documents/${documentId}/versions/${version}/restore/`, {
+      body: { client_id: this.config.clientId },
+      method: "POST",
+    });
+  }
+
   resolveApproval(callId: string, approve: boolean): Promise<ChatResponse> {
     return this.request<ChatResponse>(`/agent-mode/approvals/${callId}/resolve/`, {
       body: { approve, client_id: this.config.clientId },
@@ -266,6 +316,25 @@ export class AgentApiClient {
       `/agent-mode/approvals/${callId}/resolve/stream/`,
       {
         body: JSON.stringify({ approve, client_id: this.config.clientId }),
+        headers,
+        signal,
+      },
+      onEvent,
+    );
+  }
+
+  /** SSE variant of {@link resumeTurn} — the recovered answer streams in. */
+  async streamResumeTurn(
+    conversationId: string,
+    onEvent: (event: AgentStreamEvent) => void,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const headers = await this.streamHeaders();
+    headers["Content-Type"] = "application/json";
+    await this.consumeStream(
+      `/agent-mode/conversations/${conversationId}/resume/stream/`,
+      {
+        body: JSON.stringify({ client_id: this.config.clientId, ...dashboardBody(this.config) }),
         headers,
         signal,
       },
@@ -374,6 +443,8 @@ export class AgentApiClient {
     catch_up_summary?: string | null;
     /** Events the caller worked on here (inferred from tool calls) — host scoping (§1). */
     inferred_event_ids?: string[];
+    /** A turn here never produced its answer (a reload killed it mid-stream). */
+    resumable?: boolean;
     pending_approvals: PendingApproval[];
   }> {
     const qs = new URLSearchParams();

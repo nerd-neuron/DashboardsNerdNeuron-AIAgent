@@ -43,6 +43,18 @@ function isSameDay(a: Date, b: Date): boolean {
  * `now` is injectable so the boundary math is deterministic in tests.
  */
 export function formatDayLabel(iso: string | null | undefined, now: Date = new Date()): string {
+  return dayLabel(iso, now);
+}
+
+/** Day + clock in one line — "Today 12:45", "24 Jul 09:05". Used where an entry
+ *  stands on its own (a document's change history) rather than under a day divider. */
+export function formatDayTime(iso: string | null | undefined, now: Date = new Date()): string {
+  const day = dayLabel(iso, now);
+  const clock = messageClock(iso);
+  return day && clock ? `${day} ${clock}` : day || clock;
+}
+
+function dayLabel(iso: string | null | undefined, now: Date): string {
   if (!iso) return "";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";

@@ -443,6 +443,8 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
   const [oldestSeq, setOldestSeq] = React.useState<number | null>(null);
   const [loadingOlder, setLoadingOlder] = React.useState(false);
   const loadingOlderRef = React.useRef(false);
+  // Conversations whose interrupted turn we already tried to finish this session.
+  const resumedRef = React.useRef<Set<string>>(new Set());
   // Whether the in-flight turn will actually get an agent reply — always true in
   // private chats; in public only when the agent was addressed (@handle, or a
   // reply to one of its messages). Gates the "Thinking…" indicator so human-only
@@ -1153,6 +1155,55 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
     [applyResponse, client, handleFailure, handleStreamEvent, resolvingApprovalId, streamingEnabled],
   );
 
+  /**
+   * Finish a turn that a page reload killed mid-answer.
+   *
+   * A streamed turn lives inside its HTTP request, so reloading while the agent
+   * is working leaves the tool chips that already ran with no answer under them.
+   * The backend can tell the turn is still owed an ending, so opening the
+   * conversation quietly picks it up instead of making the user ask again. It is
+   * attempted once per conversation per session, and stays silent when there is
+   * nothing to resume (which is the usual case).
+   */
+  const resumeInterruptedTurn = React.useCallback(
+    async (id: string) => {
+      if (resumedRef.current.has(id)) return;
+      resumedRef.current.add(id);
+      setExpectingReply(true);
+      setSending(true);
+      const controller = new AbortController();
+      abortRef.current = controller;
+      try {
+        if (streamingEnabled) {
+          const ctx: { streamingId: string | null; errorCode?: string } = { streamingId: null };
+          let started = false;
+          try {
+            await client.streamResumeTurn(
+              id,
+              (event) => {
+                started = true;
+                handleStreamEvent(event, ctx);
+              },
+              controller.signal,
+            );
+            return;
+          } catch (err) {
+            if (isAbort(err) || started) return;
+          }
+        }
+        applyResponse(await client.resumeTurn(id));
+      } catch {
+        // Nothing is lost that isn't already on screen; a failed recovery must
+        // not put an error banner over a conversation the user just opened.
+      } finally {
+        abortRef.current = null;
+        setSending(false);
+        setExpectingReply(false);
+      }
+    },
+    [applyResponse, client, handleStreamEvent, streamingEnabled],
+  );
+
   const newChat = React.useCallback(() => {
     setConversationId(null);
     setMessages([]);
@@ -1226,6 +1277,10 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
               : null,
         );
         setConversationEpoch((e) => e + 1);
+        // The last turn here never produced its answer (a reload killed it
+        // mid-stream) — finish it rather than leaving tool chips with nothing
+        // under them.
+        if (payload.resumable) void resumeInterruptedTurn(id);
       } catch (err) {
         // The cached/last conversation may have been deleted, or access revoked
         // (removed from the team, or the event unshared) — don't error or
@@ -1237,7 +1292,7 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
         handleFailure(err);
       }
     },
-    [client, dropMentionsFor, handleFailure, newChat],
+    [client, dropMentionsFor, handleFailure, newChat, resumeInterruptedTurn],
   );
 
   // Populate collab metadata (visibility, participants, my_state, meter) for a

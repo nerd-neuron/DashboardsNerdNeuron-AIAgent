@@ -33,6 +33,43 @@ export interface DocumentBlock {
   /** First chunk of the generated content, for the in-chat preview. */
   preview?: string;
   preview_truncated?: boolean;
+  /** Whether the format can be opened in the editor at all (csv/txt/md). */
+  editable?: boolean;
+  /** Current version number; > 1 means somebody has edited the file. */
+  version?: number;
+}
+
+/** A generated document as the editor sees it (GET /documents/<id>/). */
+export interface AgentDocument {
+  id: string;
+  conversation_id: string;
+  filename: string;
+  format: DocumentFormat;
+  title?: string;
+  size_bytes: number;
+  download_url?: string | null;
+  version: number;
+  /** The format supports editing. */
+  editable: boolean;
+  /** THIS user may save changes here. */
+  can_edit: boolean;
+  updated_at: string;
+}
+
+/** One entry in a document's change history. */
+export interface DocumentVersion {
+  version: number;
+  /** One line on what changed, e.g. "2 row(s) added, 1 row(s) edited". */
+  summary: string;
+  source: "agent" | "edit" | "restore";
+  /** Display name; "Assistant" when the agent generated it. */
+  author: string;
+  author_id?: string | null;
+  restored_from?: number | null;
+  row_count: number;
+  size_bytes: number;
+  created_at: string;
+  is_current: boolean;
 }
 
 export type TaskStatus = "pending" | "in_progress" | "done";
@@ -53,6 +90,9 @@ export interface QuestionOption {
   label: string;
   /** One line on what picking this means (shown under the label). */
   description?: string;
+  /** The model's original wording when the label was rewritten for reading
+   *  (`vp_senior_dir` → "VP senior director"). */
+  value?: string;
 }
 
 /** One question the agent is asking, rendered as its own step in the card. */

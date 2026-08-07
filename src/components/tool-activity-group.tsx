@@ -80,16 +80,19 @@ function StepBlocks({
         }
         const table = block as TableBlock;
         const { columns, rows } = toDisplayTable(table);
+        const total =
+          typeof table.pagination?.count === "number" ? (table.pagination.count as number) : table.row_count;
+        // The block carries at most the first 100 rows. Saying so beats a table
+        // that silently looks like the whole answer.
+        const notShown = Math.max((total ?? rows.length) - rows.length, 0);
         return (
           <div className="w-full max-w-full" key={key}>
-            <DataTablePaged
-              columns={columns}
-              pageSize={8}
-              rows={rows}
-              totalCount={
-                typeof table.pagination?.count === "number" ? (table.pagination.count as number) : table.row_count
-              }
-            />
+            <DataTablePaged columns={columns} pageSize={8} rows={rows} totalCount={total} />
+            {notShown > 0 ? (
+              <p className="mt-1 text-muted-foreground text-xs">
+                +{notShown} more not shown — ask for the rest, or for the full set as a file.
+              </p>
+            ) : null}
           </div>
         );
       })}

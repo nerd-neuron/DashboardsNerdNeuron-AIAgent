@@ -399,7 +399,7 @@ export type AgentStreamEvent =
   | { type: "assistant_message"; message: AgentMessage }
   | { type: "tool_result"; message: AgentMessage }
   | { type: "pending_approvals"; approvals: PendingApproval[] }
-  | { type: "error"; message: string }
+  | { type: "error"; message: string; code?: string }
   | { type: "done"; conversation_id?: string; pending_approvals?: PendingApproval[] };
 
 export type ConversationSummary = Required<AgentModeSchemas["ConversationList"]>;

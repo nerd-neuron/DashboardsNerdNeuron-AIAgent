@@ -138,6 +138,16 @@ iteration cap and fill the transcript with cards nobody could answer.
 Nothing to wire: `AgentWidget`/`AgentPanel` handle it. `AgentQuestionCard` and
 `formatQuestionAnswers` are exported for custom shells.
 
+## When a conversation is gone
+
+A chat that was deleted, or that the user lost access to, used to sit in the sidebar,
+restore itself on load and refuse every message ("You can't post in this
+conversation"). Now the backend says *which* it is via a `code`
+(`conversation_deleted` / `conversation_no_access` / `conversation_not_found`), a
+conversation the user left is no longer listed (posting in one re-joins it), and the
+widget recovers on its own: it drops the dead chat, opens a fresh one, sends the
+message there, and says so. The user is never left typing into a locked door.
+
 ## API schema (OpenAPI)
 
 The backend publishes a dedicated, scoped OpenAPI document for Agent Mode:

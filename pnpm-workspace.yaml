@@ -5,3 +5,4 @@ minimumReleaseAgeExclude:
   # (the age policy guards against compromised third-party releases). pnpm matches
   # on package-name patterns here, so a name glob works where `name@version` did not.
   - '@cntyclub/ui-react'
+  - '@cntyclub/agent-react@0.34.0'

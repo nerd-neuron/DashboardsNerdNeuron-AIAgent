@@ -27,6 +27,18 @@ import type {
   SendOptions,
 } from "./types";
 
+/**
+ * Refusals that mean the conversation itself is finished — it was deleted, or the
+ * caller lost access to it. Nothing the user does in it will ever work, so the
+ * widget moves them (and their message) to a fresh chat rather than leaving them
+ * typing into a locked door.
+ */
+const DEAD_CONVERSATION_CODES = new Set([
+  "conversation_deleted",
+  "conversation_no_access",
+  "conversation_not_found",
+]);
+
 /** Prefix marking a locally-added user message not yet echoed back by the server. */
 const OPTIMISTIC_ID_PREFIX = "optimistic-";
 /** Prefix for the transient assistant bubble that fills in while text streams. */
@@ -156,6 +168,21 @@ function toggleReactionLocally(
     );
   }
   return [...current, { count: 1, emoji, me: true, users: [] }];
+}
+
+/** One outgoing message, as {@link AgentChatActions.send} hands it to the sender. */
+interface PerformSendParams {
+  text: string;
+  files?: File[];
+  idempotencyKey: string;
+  mentionUserIds?: string[];
+  answersFor?: SendOptions["answersFor"];
+  replyToId?: string | null;
+  threadRootId?: string | null;
+  targetConversationId: string | null;
+  expectReply: boolean;
+  /** Set on the automatic retry into a fresh chat, so it happens only once. */
+  isRecovery?: boolean;
 }
 
 /** What came back from a visibility change — a refusal carries the reason. */
@@ -505,7 +532,7 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
   // Apply one streamed SSE event to state. `ctx.streamingId` tracks the transient
   // assistant bubble that text deltas fill in until its finalized message arrives.
   const handleStreamEvent = React.useCallback(
-    (event: AgentStreamEvent, ctx: { streamingId: string | null }) => {
+    (event: AgentStreamEvent, ctx: { streamingId: string | null; errorCode?: string }) => {
       switch (event.type) {
         case "conversation":
           setConversationId(event.conversation_id);
@@ -590,6 +617,8 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
           break;
         case "error":
           setError(event.message);
+          // A streamed refusal never throws, so hand the code back to the sender.
+          if (event.code) ctx.errorCode = event.code;
           break;
         case "done":
           if (event.conversation_id) setConversationId(event.conversation_id);
@@ -841,18 +870,11 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
    * resume just brings its own idempotency key, so the backend recognises the
    * message it already stored and replays/finishes that turn (design §10).
    */
+  // Lets the send retry itself into a fresh chat without a hook dependency cycle.
+  const performSendRef = React.useRef<((params: PerformSendParams) => Promise<void>) | null>(null);
+
   const performSend = React.useCallback(
-    async (params: {
-      text: string;
-      files?: File[];
-      idempotencyKey: string;
-      mentionUserIds?: string[];
-      answersFor?: SendOptions["answersFor"];
-      replyToId?: string | null;
-      threadRootId?: string | null;
-      targetConversationId: string | null;
-      expectReply: boolean;
-    }) => {
+    async (params: PerformSendParams) => {
       const { expectReply, files, idempotencyKey, mentionUserIds, targetConversationId, text } = params;
       setSending(true);
       setError(null);
@@ -876,12 +898,43 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
       };
       const controller = new AbortController();
       abortRef.current = controller;
+
+      /**
+       * The conversation is gone (deleted, or access lost). Take it out of the
+       * sidebar, open a fresh chat, and send the message there — the alternative
+       * is a transcript that refuses everything the user types into it.
+       */
+      const recoverIntoNewChat = async (reason: string): Promise<boolean> => {
+        if (params.isRecovery || !targetConversationId) return false;
+        setConversations((current) => current.filter((c) => c.id !== targetConversationId));
+        setMessages((current) => current.filter((m) => m.id !== optimistic.id));
+        setPendingApprovals([]);
+        setCurrentConversation(null);
+        setContextMeter(null);
+        setCatchUpSummary(null);
+        setParticipants([]);
+        setMyState(null);
+        setTypingUsers({});
+        setHasMore(false);
+        setOldestSeq(null);
+        setConversationId(null);
+        setConversationEpoch((e) => e + 1);
+        clearOutbox(configRef.current.clientId, idempotencyKey);
+        await performSendRef.current?.({
+          ...params,
+          idempotencyKey: newIdempotencyKey(),
+          isRecovery: true,
+          targetConversationId: null,
+        });
+        setError(reason);
+        return true;
+      };
       // Once the server owns the message (or the user aborted deliberately) the
       // queued copy must go, so a later reload doesn't resend it.
       let settled = false;
       try {
         if (streamingEnabled) {
-          const ctx = { streamingId: null as string | null };
+          const ctx: { streamingId: string | null; errorCode?: string } = { streamingId: null };
           let started = false;
           try {
             await client.streamMessage(
@@ -901,6 +954,11 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
               options,
             );
             settled = true;
+            if (ctx.errorCode && DEAD_CONVERSATION_CODES.has(ctx.errorCode)) {
+              await recoverIntoNewChat(
+                "That conversation is no longer available, so I started a new one and sent your message there.",
+              );
+            }
             return;
           } catch (err) {
             if (isAbort(err)) {
@@ -918,6 +976,14 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
         }
         applyResponse(response);
       } catch (err) {
+        const code = err instanceof AgentApiError ? (err.payload?.code as string | undefined) : undefined;
+        if (code && DEAD_CONVERSATION_CODES.has(code)) {
+          settled = true;
+          const recovered = await recoverIntoNewChat(
+            "That conversation is no longer available, so I started a new one and sent your message there.",
+          );
+          if (recovered) return;
+        }
         if (isAbort(err) || rejectedOutright(err)) {
           // Aborted on purpose, or the server saw it and refused (a bad request,
           // a conversation that's gone). Either way there is nothing to resume —
@@ -939,6 +1005,8 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
     },
     [applyResponse, client, handleFailure, handleStreamEvent, participants, streamingEnabled],
   );
+
+  performSendRef.current = performSend;
 
   const send = React.useCallback(
     async (
@@ -1062,7 +1130,7 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
       setExpectingReply(true);
       try {
         if (streamingEnabled) {
-          const ctx = { streamingId: null as string | null };
+          const ctx: { streamingId: string | null; errorCode?: string } = { streamingId: null };
           let started = false;
           try {
             await client.streamResolveApproval(callId, approve, (event) => {

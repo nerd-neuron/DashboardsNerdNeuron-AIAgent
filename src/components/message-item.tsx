@@ -514,7 +514,11 @@ export function MessageItem({
   }
 
   if (message.role === "assistant") {
-    if (!message.content || !message.content.trim()) return null;
+    // Guard on the text we actually RENDER, not the raw content. When the model's
+    // whole reply was a download link, stripping it leaves nothing — and an empty
+    // bubble under the file card is worse than no bubble at all. The card already
+    // says everything: name, format, size, download.
+    if (!shown.trim()) return null;
     return (
       <ChatMessage className="group" from="assistant">
         {replyTo ? <ReplyChip align="start" onJumpTo={onJumpTo} reference={replyTo} /> : null}

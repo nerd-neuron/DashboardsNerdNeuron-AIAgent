@@ -31,7 +31,7 @@ import {
 import * as React from "react";
 
 import { useAgentApi } from "../api-context";
-import { normalizeGrid, parseCsv, toCsv } from "../csv";
+import { normalizeGrid, parseCsv, parseMarkdownTable, toCsv } from "../csv";
 import { formatBytes } from "../file-support";
 import { formatDayTime } from "../message-time";
 import type { AgentDocument, DocumentBlock, DocumentVersion } from "../types";
@@ -513,8 +513,13 @@ const PREVIEW_ROWS = 3;
  * a clipped half-row reads as a rendering bug, and the count below says plainly
  * how much more is in there.
  */
-function CsvPreview({ text, truncated }: { text: string; truncated?: boolean }) {
-  const grid = React.useMemo(() => normalizeGrid(parseCsv(text)), [text]);
+function CsvPreview({ format, text, truncated }: { format?: string; text: string; truncated?: boolean }) {
+  // A PDF/Word export is built from a Markdown table, so its preview is pipe
+  // text. Parse that too — the point of the preview is to look like the file.
+  const grid = React.useMemo(() => {
+    const markdown = format && format !== "csv" ? parseMarkdownTable(text) : null;
+    return normalizeGrid(markdown ?? parseCsv(text));
+  }, [format, text]);
   if (grid.length === 0) return null;
   const [header, ...body] = grid;
   const shown = body.slice(0, PREVIEW_ROWS);
@@ -562,7 +567,9 @@ function CsvPreview({ text, truncated }: { text: string; truncated?: boolean }) 
 export function DocumentCard({ block }: { block: DocumentBlock }) {
   const [open, setOpen] = React.useState(false);
   const preview = block.preview || "";
-  const isCsv = block.format === "csv";
+  // Show a table whenever the content IS a table, whatever the file extension:
+  // a CSV, or the Markdown table a PDF/Word export was built from.
+  const asTable = block.format === "csv" || parseMarkdownTable(preview) !== null;
   const previewLines = preview.split("\n").slice(0, 6).join("\n");
   const version = block.version ?? 1;
 
@@ -591,8 +598,8 @@ export function DocumentCard({ block }: { block: DocumentBlock }) {
           onClick={() => setOpen(true)}
           type="button"
         >
-          {isCsv ? (
-            <CsvPreview text={preview} truncated={block.preview_truncated} />
+          {asTable ? (
+            <CsvPreview format={block.format} text={preview} truncated={block.preview_truncated} />
           ) : (
             <pre className="max-h-28 overflow-hidden whitespace-pre-wrap break-words px-3 py-2 font-mono text-[11px] text-muted-foreground leading-snug">
               {previewLines}

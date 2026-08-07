@@ -18,6 +18,7 @@ import {
 import { CheckIcon, CornerUpLeftIcon, FileTextIcon, LinkIcon, PencilIcon, Trash2Icon } from "lucide-react";
 import * as React from "react";
 
+import { stripAttachmentNoise } from "../attachment-noise";
 import { IMAGE_ACCEPT } from "../file-support";
 import { messageClock } from "../message-time";
 import type { AgentMessage, ParticipantRole } from "../types";
@@ -334,8 +335,12 @@ export function MessageItem({
   const [lightboxSrc, setLightboxSrc] = React.useState<string | null>(null);
   const [editing, setEditing] = React.useState(false);
   const [editText, setEditText] = React.useState("");
+  // The file's card is the download; a link the model typed is duplicate at best
+  // and broken at worst, so it never reaches the bubble (see attachment-noise).
+  const shown =
+    message.role === "assistant" ? stripAttachmentNoise(message.content ?? "") : (message.content ?? "");
   // Called unconditionally (before the role branches) to keep hook order stable.
-  const displayed = useSmoothText(message.content ?? "", animate && message.role === "assistant");
+  const displayed = useSmoothText(shown, animate && message.role === "assistant");
   const startEdit = React.useCallback(() => {
     setEditText(message.content ?? "");
     setEditing(true);
@@ -543,7 +548,7 @@ export function MessageItem({
           onCopyLink={onCopyLink}
           onReact={onReact ? (emoji) => onReact(message, emoji) : undefined}
           onReply={onReply}
-          text={message.content}
+          text={shown}
         />
         <AgentImageLightbox onClose={() => setLightboxSrc(null)} src={lightboxSrc} />
       </ChatMessage>

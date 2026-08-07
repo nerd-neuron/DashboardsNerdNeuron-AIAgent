@@ -65,6 +65,8 @@ export interface DocumentVersion {
   /** Display name; "Assistant" when the agent generated it. */
   author: string;
   author_id?: string | null;
+  /** The author's picture; null for the agent, or a user without one. */
+  author_avatar_url?: string | null;
   restored_from?: number | null;
   row_count: number;
   size_bytes: number;

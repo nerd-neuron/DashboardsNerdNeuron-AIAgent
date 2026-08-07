@@ -1,6 +1,9 @@
 "use client";
 
 import {
+  Avatar,
+  AvatarFallback,
+  AvatarImage,
   Badge,
   Button,
   cn,
@@ -21,6 +24,7 @@ import {
   PlusIcon,
   RotateCcwIcon,
   SaveIcon,
+  SparklesIcon,
   Trash2Icon,
   XIcon,
 } from "lucide-react";
@@ -242,6 +246,12 @@ function CellInput({
 
 // ------------------------------------------------------------------- history
 
+/** Two-letter initials, for an author with no picture. */
+function initials(name: string): string {
+  const parts = (name || "").trim().split(/\s+/).slice(0, 2);
+  return parts.map((part) => part[0]?.toUpperCase() ?? "").join("") || "?";
+}
+
 function VersionHistory({
   busy,
   onRestore,
@@ -265,6 +275,16 @@ function VersionHistory({
     <ul className="divide-y divide-border/72">
       {versions.map((entry) => (
         <li className="flex items-start gap-2 px-3 py-2.5" key={entry.version}>
+          {/* Who edited, as a face. In a shared conversation the history is the
+              record of who touched the file, and a name alone is slower to scan. */}
+          <Avatar className="mt-0.5 size-6 shrink-0">
+            {entry.author_avatar_url ? (
+              <AvatarImage alt={entry.author} src={entry.author_avatar_url} />
+            ) : null}
+            <AvatarFallback className="text-[9px]">
+              {entry.source === "agent" ? <SparklesIcon className="size-3" /> : initials(entry.author)}
+            </AvatarFallback>
+          </Avatar>
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5">
               <span className="font-medium text-sm">v{entry.version}</span>

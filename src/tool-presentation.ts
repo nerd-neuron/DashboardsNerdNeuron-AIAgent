@@ -8,6 +8,8 @@ import type { DescribeToolCall, ToolCallDescription, ToolCallDetail } from "./ty
 const LOCAL_TOOL_TITLES: Record<string, string> = {
   ask_user_question: "Asked you a question",
   create_document: "Prepared a file",
+  // Without an entry the fallback strips the first word and shows "records".
+  export_records: "Built the export file",
   read_attachment: "Read your file",
   update_tasks: "Updated the checklist",
 };

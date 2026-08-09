@@ -1028,8 +1028,14 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
       // it (design §5/§7). Private chats always expect a reply.
       const publicConvo = currentConversation?.visibility === "public";
       const agentHandle = configRef.current.collaboration?.agentHandle ?? "agent";
+      // Answering the agent's own question card addresses it just as surely as an
+      // @agent would — the backend runs the turn either way, so the indicator has
+      // to expect a reply or the answer looks like it went nowhere.
       const expectReply =
-        !publicConvo || mentionsAgentHandle(text, agentHandle) || replyingTo?.role === "assistant";
+        !publicConvo ||
+        Boolean(sendOpts?.answersFor) ||
+        mentionsAgentHandle(text, agentHandle) ||
+        replyingTo?.role === "assistant";
       // One key for this send: if the stream drops and we fall back to the plain
       // POST (or the user retries, or the page reloads), the server dedupes
       // instead of double-posting.

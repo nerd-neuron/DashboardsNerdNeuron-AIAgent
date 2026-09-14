@@ -299,6 +299,40 @@ export function AgentWidget({
     config.navigate(path, { scrollTo: scrollTo ?? null });
   }, [chat.conversationEpoch, config, fullscreen, messages, open]);
 
+  // ----- spotlight: the agent pointing at things on the page -----
+  // Same live-only discipline as page-follow, but NOT gated on popup mode: on a
+  // phone the panel is fullscreen and the host is the one who decides to step
+  // aside (close the panel) so the highlight can be seen. Every spotlight block
+  // appended after the epoch baseline fires exactly once, tracked by message id
+  // so two arriving in one render both reach the host.
+  const spotlightEpochRef = React.useRef<number>(-1);
+  const spotlightBaselineRef = React.useRef<number>(0);
+  const spotlightFiredRef = React.useRef<Set<string>>(new Set());
+  React.useEffect(() => {
+    if (!config.onSpotlight) return;
+    if (spotlightEpochRef.current !== chat.conversationEpoch) {
+      spotlightEpochRef.current = chat.conversationEpoch;
+      spotlightBaselineRef.current = messages.length;
+      spotlightFiredRef.current = new Set();
+      return;
+    }
+    for (let index = Math.max(spotlightBaselineRef.current, 0); index < messages.length; index += 1) {
+      const message = messages[index];
+      if (message.role !== "tool" || spotlightFiredRef.current.has(message.id)) continue;
+      const block = (message.blocks ?? []).find((candidate) => candidate.type === "spotlight");
+      if (!block || block.type !== "spotlight") continue;
+      spotlightFiredRef.current.add(message.id);
+      try {
+        config.onSpotlight(block, { messageId: message.id, replay: false });
+      } catch (error) {
+        console.error("[agent-react] onSpotlight threw", error);
+      }
+    }
+    // An optimistic user message that is later replaced can shrink the list;
+    // never let the baseline sit past the end.
+    if (spotlightBaselineRef.current > messages.length) spotlightBaselineRef.current = messages.length;
+  }, [chat.conversationEpoch, config, messages]);
+
   // Following a mention: open the conversation it lives in, land on the message,
   // and make sure the panel is actually visible (it may have been closed, or a
   // host may own the open state).

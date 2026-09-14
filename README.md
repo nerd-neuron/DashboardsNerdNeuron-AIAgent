@@ -145,6 +145,44 @@ iteration cap and fill the transcript with cards nobody could answer.
 Nothing to wire: `AgentWidget`/`AgentPanel` handle it. `AgentQuestionCard` and
 `formatQuestionAnswers` are exported for custom shells.
 
+## Pointing at things on the page (`onSpotlight`)
+
+The agent can point at the dashboard itself — "where do I add a company?", "walk me
+through this screen", a first-visit tour. It calls the backend's `show_on_screen`
+tool, which produces a `spotlight` block: `{ mode: "point" | "tour", preset, steps:
+[{ target, route?, title?, body? }] }`. The widget hands every block that arrives
+live to the host through `config.onSpotlight(block, { messageId, replay })`; a
+transcript restored on open never fires it, and the card's **Show again** button
+fires it once more with `replay: true`.
+
+The host owns the drawing. For each step: navigate to `route` only when it differs
+from the current one, find the element whose `data-agent-id` equals `target`
+(loading the right page of a list first if it is a row), scroll it into view,
+highlight it, and — for a tour — draw Back/Next in the page. The backend only
+offers the tool when `getPageContext()` returns a `spotlight` entry:
+
+```ts
+getPageContext: () => ({
+  page: "Overview",
+  route: pathname,
+  spotlight: {
+    // the static elements on THIS screen (sections, controls, nav) — not list rows
+    anchors: [{ id: "nav:products", label: "Products tab" }, { id: "overview:pipeline", label: "Pipeline" }],
+    presets: ["dashboard-intro"],     // tours the host ships ready-made
+  },
+}),
+instructions: GUIDE, // describe the `<kind>:<id>` patterns rows follow (e.g. `target-company:<id>`)
+onSpotlight: (block) => spotlight.start(block),
+```
+
+## A first-visit welcome (`welcome`)
+
+`config.welcome = { title, body, buttonLabel, message, onStart }` renders a card on
+the empty state whose button sends `message` as the user — "Show me around the
+dashboard" — so the agent opens the tour itself. The widget keeps no memory of it:
+pass `welcome` only while the host's own flag (e.g. `tour_seen`) says the offer is
+still owed, and record the press in `onStart`.
+
 ## Editing a generated file
 
 A CSV the agent produced is a starting point, not a verdict, so the document card opens
@@ -254,6 +292,7 @@ the timestamp's line.
 - `AgentWidget` — the complete widget (launcher + popup + fullscreen Agent Mode).
 - `AgentPanel` — just the chat surface, for custom shells.
 - `AgentQuestionCard` / `formatQuestionAnswers` — the agent's question card, for custom shells.
+- `AgentSpotlightCard` / `WelcomeCard` — the spotlight record and the first-visit card, for custom shells.
 - `AgentMentionAlerts` — mention chips above a host app's own launcher (closed state).
 - `useAgentChat(config)` — headless chat state (messages, approvals, conversations).
 - `useAgentMentions(config)` — headless unread-@-mention watcher.

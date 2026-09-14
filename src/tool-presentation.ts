@@ -12,6 +12,7 @@ const LOCAL_TOOL_TITLES: Record<string, string> = {
   export_records: "Built the export file",
   find_records: "Searched every record fetched",
   read_attachment: "Read your file",
+  show_on_screen: "Pointed it out on screen",
   update_tasks: "Updated the checklist",
 };
 

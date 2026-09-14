@@ -13,9 +13,17 @@ import * as React from "react";
 
 import { toDisplayTable } from "../table-format";
 import { humanizeToolName, resolveToolPresentation } from "../tool-presentation";
-import type { DescribeToolCall, MessageBlock, QuestionAnswers, QuestionsBlock, TableBlock } from "../types";
+import type {
+  DescribeToolCall,
+  MessageBlock,
+  QuestionAnswers,
+  QuestionsBlock,
+  SpotlightBlock,
+  TableBlock,
+} from "../types";
 import type { ToolStep } from "../message-group";
 import { AgentQuestionCard } from "./agent-question-card";
+import { AgentSpotlightCard } from "./agent-spotlight-card";
 import { DocumentCard } from "./document-card";
 import { TaskChecklist } from "./task-checklist";
 
@@ -26,18 +34,23 @@ export type AnswerQuestions = (
   messageId: string,
 ) => void;
 
+/** "Show again" pressed on a spotlight card, tagged with the message that carried it. */
+export type ReplaySpotlight = (block: SpotlightBlock, messageId: string) => void;
+
 /** Renders the visible output blocks of a step (tables, documents, checklists, questions). */
 function StepBlocks({
   activeQuestionsRequestId,
   blocks,
   messageId,
   onAnswerQuestions,
+  onReplaySpotlight,
   stepKey,
 }: {
   activeQuestionsRequestId?: string | null;
   blocks: MessageBlock[] | undefined;
   messageId?: string;
   onAnswerQuestions?: AnswerQuestions;
+  onReplaySpotlight?: ReplaySpotlight;
   stepKey: string;
 }) {
   const visible = (blocks ?? []).filter(
@@ -45,7 +58,8 @@ function StepBlocks({
       block.type === "table" ||
       block.type === "document" ||
       block.type === "tasks" ||
-      block.type === "questions",
+      block.type === "questions" ||
+      block.type === "spotlight",
   );
   if (visible.length === 0) return null;
   return (
@@ -54,6 +68,17 @@ function StepBlocks({
         const key = `${stepKey}-block-${index}`;
         if (block.type === "document") {
           return <DocumentCard block={block} key={key} />;
+        }
+        if (block.type === "spotlight") {
+          return (
+            <AgentSpotlightCard
+              block={block}
+              key={key}
+              onReplay={
+                onReplaySpotlight && messageId ? () => onReplaySpotlight(block, messageId) : undefined
+              }
+            />
+          );
         }
         if (block.type === "tasks") {
           return <TaskChecklist key={key} tasks={block.tasks} />;
@@ -152,7 +177,13 @@ function StepDetail({
 }
 
 /** Tools whose title is a finished sentence on its own (see the chip label below). */
-const SELF_DESCRIBING = new Set(["ask_user_question", "create_document", "read_attachment", "update_tasks"]);
+const SELF_DESCRIBING = new Set([
+  "ask_user_question",
+  "create_document",
+  "read_attachment",
+  "show_on_screen",
+  "update_tasks",
+]);
 
 export interface ToolActivityGroupProps {
   steps: ToolStep[];
@@ -161,6 +192,8 @@ export interface ToolActivityGroupProps {
   onAnswerQuestions?: AnswerQuestions;
   /** `request_id` of the only question card still open (others render read-only). */
   activeQuestionsRequestId?: string | null;
+  /** Replay a spotlight card's steps on the page ("Show again"). */
+  onReplaySpotlight?: ReplaySpotlight;
 }
 
 /**
@@ -173,6 +206,7 @@ export function ToolActivityGroup({
   activeQuestionsRequestId,
   describeToolCall,
   onAnswerQuestions,
+  onReplaySpotlight,
   steps,
 }: ToolActivityGroupProps) {
   const [open, setOpen] = React.useState(false);
@@ -234,6 +268,7 @@ export function ToolActivityGroup({
           key={`${step.callId}-blocks`}
           messageId={step.messageId}
           onAnswerQuestions={onAnswerQuestions}
+          onReplaySpotlight={onReplaySpotlight}
           stepKey={step.callId}
         />
       ))}

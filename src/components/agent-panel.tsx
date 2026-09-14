@@ -66,6 +66,7 @@ import type {
   MentionNotification,
   QuestionAnswers,
   QuestionsBlock,
+  SpotlightBlock,
 } from "../types";
 import { AgentComposer } from "./agent-composer";
 import { AgentVisibilityControl } from "./agent-visibility-control";
@@ -80,6 +81,7 @@ import { SearchView } from "./search-view";
 import { ThinkingIndicator } from "./thinking-indicator";
 import { formatQuestionAnswers } from "./agent-question-card";
 import { ToolActivityGroup } from "./tool-activity-group";
+import { WelcomeCard } from "./welcome-card";
 import { ToolApprovalCard } from "./tool-approval-card";
 
 /** CSS.escape with a safe fallback for older engines / SSR. */
@@ -140,6 +142,7 @@ function describeTurnArtifact(message: AgentMessage, all: AgentMessage[]): strin
       if (block.type === "table") return "Table";
       if (block.type === "tasks") return "Checklist";
       if (block.type === "questions") return "Question";
+      if (block.type === "spotlight") return block.mode === "tour" ? "Tour" : "Highlight";
     }
   }
   return "";
@@ -461,6 +464,15 @@ export function AgentPanel({
       });
     },
     [chat],
+  );
+
+  // "Show again" on a spotlight card replays the steps on the page — the host
+  // draws them, exactly as when the block first arrived.
+  const handleReplaySpotlight = React.useCallback(
+    (block: SpotlightBlock, messageId: string) => {
+      config.onSpotlight?.(block, { messageId, replay: true });
+    },
+    [config],
   );
 
   // ----- reactions + read receipts (public conversations, §7) -----
@@ -942,6 +954,9 @@ export function AgentPanel({
                     (with your approval).
                   </ChatEmptyStateDescription>
                 </div>
+                {config.welcome ? (
+                  <WelcomeCard onStart={(message) => handleSubmit(message)} welcome={config.welcome} />
+                ) : null}
                 <ChatSuggestions>
                   {suggestions.slice(0, 4).map((suggestion, index) => (
                     <ChatSuggestion
@@ -1012,6 +1027,7 @@ export function AgentPanel({
                               activeQuestionsRequestId={activeQuestionsRequestId}
                               describeToolCall={config.describeToolCall}
                               onAnswerQuestions={handleAnswerQuestions}
+                              onReplaySpotlight={config.onSpotlight ? handleReplaySpotlight : undefined}
                               steps={item.steps}
                             />
                           </ChatMessage>

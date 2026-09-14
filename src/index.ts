@@ -16,6 +16,8 @@ export {
   type AgentQuestionCardProps,
   formatQuestionAnswers,
 } from "./components/agent-question-card";
+export { AgentSpotlightCard, type AgentSpotlightCardProps } from "./components/agent-spotlight-card";
+export { WelcomeCard, type WelcomeCardProps } from "./components/welcome-card";
 export {
   AgentVisibilityControl,
   type AgentVisibilityControlProps,
@@ -34,6 +36,7 @@ export { TaskChecklist } from "./components/task-checklist";
 export { ThinkingIndicator, type ThinkingIndicatorProps } from "./components/thinking-indicator";
 export {
   type AnswerQuestions,
+  type ReplaySpotlight,
   ToolActivityGroup,
   type ToolActivityGroupProps,
 } from "./components/tool-activity-group";
@@ -86,6 +89,7 @@ export type {
   AgentPageContext,
   AgentPageMapping,
   AgentQuestion,
+  AgentWelcomeCard,
   AgentPublicConfig,
   AgentRealtimeEvent,
   AgentStreamEvent,
@@ -118,6 +122,8 @@ export type {
   QuestionsBlock,
   SearchResult,
   SendOptions,
+  SpotlightBlock,
+  SpotlightStep,
   TableBlock,
   TaskItem,
   TasksBlock,

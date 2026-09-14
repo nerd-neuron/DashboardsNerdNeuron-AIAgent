@@ -137,7 +137,45 @@ export interface QuestionsBlock {
   answered_at?: string | null;
 }
 
-export type MessageBlock = TableBlock | DocumentBlock | TasksBlock | QuestionsBlock;
+/** One place the agent points at (the `show_on_screen` tool). */
+export interface SpotlightStep {
+  /**
+   * Anchor id of the element — the host page's `data-agent-id`. Static anchors
+   * (`nav:products`, `overview:pipeline`) and record anchors (`target-company:<id>`).
+   */
+  target: string;
+  /**
+   * Route the element lives on. The host navigates only when it differs from
+   * where the user already is, so steps on one page never reload it.
+   */
+  route?: string | null;
+  /** 2–6 word heading shown beside the highlight. */
+  title?: string | null;
+  /** One or two sentences on what this is or what to do here. */
+  body?: string | null;
+}
+
+/**
+ * The agent pointing at things in the dashboard (the `show_on_screen` tool). The
+ * widget hands it to the host through {@link AgentConfig.onSpotlight}; the HOST
+ * navigates, scrolls the anchored element into view, draws the highlight and,
+ * for a `tour`, the Back/Next controls. The card in the chat is a record of what
+ * was shown, with a "Show again" that replays it.
+ */
+export interface SpotlightBlock {
+  type: "spotlight";
+  request_id: string;
+  /** `point` — one element; `tour` — several steps walked with Back/Next. */
+  mode: "point" | "tour";
+  /**
+   * A tour the host ships ready-made (e.g. `"dashboard-intro"`). When set,
+   * `steps` may be empty and the host expands the preset itself.
+   */
+  preset?: string | null;
+  steps: SpotlightStep[];
+}
+
+export type MessageBlock = TableBlock | DocumentBlock | TasksBlock | QuestionsBlock | SpotlightBlock;
 
 /** A file the user uploaded, as summarized on their message. */
 export interface AttachmentInfo {
@@ -549,6 +587,34 @@ export interface AgentPageContext {
   filters?: Record<string, string | number | boolean | string[]>;
   /** Free-form notes for the model (max 8, one line each). */
   notes?: string[];
+  /**
+   * Announces that this page can navigate to, scroll to and highlight anchored
+   * elements — which is what makes the backend offer the agent `show_on_screen`
+   * at all. `anchors` are the static elements on the CURRENT screen (sections,
+   * controls, nav items — not list rows; those follow `<kind>:<id>` patterns the
+   * dashboard's `instructions` describe), `presets` the ready-made tours.
+   */
+  spotlight?: {
+    anchors: Array<string | { id: string; label?: string }>;
+    presets?: string[];
+  };
+}
+
+/** See {@link AgentConfig.welcome}. */
+export interface AgentWelcomeCard {
+  /** Heading, e.g. "Welcome to your dashboard". */
+  title: string;
+  /** One or two sentences under it. */
+  body?: string;
+  /** The primary button, default "Start the tour". */
+  buttonLabel?: string;
+  /** Sent as the user's message when the button is pressed. */
+  message: string;
+  /** Called when the button is pressed (before the message is sent). */
+  onStart?: () => void;
+  /** A secondary, quiet dismiss; when omitted the card has no dismiss. */
+  dismissLabel?: string;
+  onDismiss?: () => void;
 }
 
 export interface AgentConfig {
@@ -589,6 +655,23 @@ export interface AgentConfig {
   navigate?: (path: string, options?: { scrollTo?: string | null }) => void;
   /** Tool → page mappings used for page-follow navigation and hints. */
   pages?: AgentPageMapping[];
+  /**
+   * The agent pointed at something on screen (`show_on_screen`). The host owns
+   * what happens next: navigate to the step's route if it differs from the
+   * current one, scroll the `data-agent-id` element into view, highlight it, and
+   * for a tour draw the Back/Next controls in the page. Fires once per block as
+   * it arrives live — a transcript restored on open never fires it — and again
+   * with `replay: true` from the card's "Show again" button. Pair it with
+   * {@link AgentPageContext.spotlight} so the backend offers the tool.
+   */
+  onSpotlight?: (block: SpotlightBlock, meta: { messageId: string; replay: boolean }) => void;
+  /**
+   * A one-time welcome card on the empty state, with a button that sends
+   * `message` as the user — how a dashboard hands the agent a first-visit tour
+   * ("Show me around"). Pass `undefined` once the user has seen it (that is the
+   * host's memory, e.g. a `tour_seen` flag); the widget keeps no state of its own.
+   */
+  welcome?: AgentWelcomeCard;
   /**
    * Turn raw tool calls into plain-language descriptions for approval prompts
    * and the tool-activity log. Without it the widget still hides technical

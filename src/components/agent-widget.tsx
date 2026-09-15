@@ -131,6 +131,7 @@ export function AgentWidget({
     const loadsHistory = (!isControlled || isDocked) && behavior.openLastConversation !== false;
     const deepLink = readAgentDeepLink();
     let cancelled = false;
+    let settled = false;
     void (async () => {
       if (deepLink) {
         // Show the boot loader while the linked conversation loads, even for a
@@ -172,12 +173,17 @@ export function AgentWidget({
         }
       }
       setBootstrapDone(true);
+      settled = true;
       // History is in place — now it's safe to re-post anything the last page
       // load left unconfirmed (a send interrupted by a refresh, design §10).
       chat.resumePending();
     })();
     return () => {
       cancelled = true;
+      // React's StrictMode (development) mounts, cleans up and mounts again.
+      // The first run is cancelled mid-flight; without this the second run
+      // bails on bootRef and the boot loader spins forever in dev.
+      if (!settled) bootRef.current = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

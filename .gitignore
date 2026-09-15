@@ -3,3 +3,6 @@ dist/
 .env
 *.log
 .DS_Store
+
+# Publish tarballs produced by publish.sh / the release workflow
+*.tgz

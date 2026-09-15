@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, cn } from "@cntyclub/ui-react";
+import { Button, cn } from "@momentumworld/ui-react";
 import { MapPinIcon, RouteIcon } from "lucide-react";
 import * as React from "react";
 

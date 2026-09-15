@@ -1,5 +1,12 @@
 #!/usr/bin/env bash
-# Publish @cntyclub/agent-react to the public npm registry.
+#
+# DEPRECATED — publishing now runs on GitHub Actions via npm Trusted
+# Publishing (OIDC): Actions tab -> "publish.yml" -> Run workflow.
+# No npm token is involved there, and none should be created for this.
+# This script is kept only as a local fallback and still needs a one-time
+# code or a token, neither of which the new account is set up to use.
+#
+# Publish @momentumworld/agent-react to the public npm registry.
 #
 # Usage:
 #   ./publish.sh [otp]

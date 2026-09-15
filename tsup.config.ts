@@ -7,7 +7,7 @@ export default defineConfig({
   // types, which only resolve via package.json "exports".
   dts: false,
   entry: { index: "src/index.ts" },
-  external: ["react", "react-dom", "@cntyclub/ui-react"],
+  external: ["react", "react-dom", "@momentumworld/ui-react"],
   format: ["esm"],
   jsx: "automatic",
   sourcemap: true,

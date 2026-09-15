@@ -10,7 +10,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
   Button,
-} from "@cntyclub/ui-react";
+} from "@momentumworld/ui-react";
 import * as React from "react";
 
 export interface ConfirmDialogProps {

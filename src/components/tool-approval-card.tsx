@@ -11,7 +11,7 @@ import {
   MenuPopup,
   MenuTrigger,
   Spinner,
-} from "@cntyclub/ui-react";
+} from "@momentumworld/ui-react";
 import { CheckCheckIcon, ChevronDownIcon, ShieldAlertIcon } from "lucide-react";
 import * as React from "react";
 

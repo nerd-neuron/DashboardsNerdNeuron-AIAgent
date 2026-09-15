@@ -1,0 +1,73 @@
+# Publish @momentumworld/agent-react to npm via npm Trusted Publishing (OIDC).
+#
+# There is no npm token anywhere in this workflow. npm exchanges the GitHub
+# OIDC token minted by `id-token: write` for a short-lived publish credential,
+# which is why the trusted publisher on npmjs.com must name this repository AND
+# this filename (publish.yml) exactly.
+#
+# Release process is unchanged from ./publish.sh: bump the version in
+# package.json, commit it, then run this workflow from the Actions tab.
+name: Publish to npm
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+
+    env:
+      # This repository is PRIVATE, and npm cannot attest provenance from a
+      # private repository. Leave this off unless the repo becomes public.
+      NPM_CONFIG_PROVENANCE: "false"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - uses: actions/setup-node@v4
+        # No registry-url on purpose: it would write an .npmrc expecting
+        # NODE_AUTH_TOKEN, which trusted publishing must not use.
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Use an npm CLI that supports trusted publishing
+        # Trusted publishing needs npm >= 11.5.1; Node 22 ships npm 10.
+        run: |
+          npm install -g npm@latest
+          npm --version
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Refuse to republish an existing version
+        run: |
+          NAME=$(node -p "require('./package.json').name")
+          VERSION=$(node -p "require('./package.json').version")
+          echo "Publishing $NAME@$VERSION"
+          if npm view "$NAME@$VERSION" version >/dev/null 2>&1; then
+            echo "::error::$NAME@$VERSION is already on npm. Bump the version first."
+            exit 1
+          fi
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Build
+        run: pnpm build
+
+      - name: Pack
+        # pnpm pack (not npm) because only pnpm applies the publishConfig
+        # main/module/types/exports overrides that repoint the tarball at dist/.
+        run: pnpm pack --out ./package.tgz
+
+      - name: Publish
+        run: npm publish ./package.tgz --access public

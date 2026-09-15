@@ -14,7 +14,7 @@ import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
-} from "@cntyclub/ui-react";
+} from "@momentumworld/ui-react";
 import { SmilePlusIcon } from "lucide-react";
 import * as React from "react";
 

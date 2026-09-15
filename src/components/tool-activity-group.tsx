@@ -7,7 +7,7 @@ import {
   ChatToolChip,
   DataTablePaged,
   cn,
-} from "@cntyclub/ui-react";
+} from "@momentumworld/ui-react";
 import { CheckIcon, ChevronDownIcon, CodeIcon } from "lucide-react";
 import * as React from "react";
 

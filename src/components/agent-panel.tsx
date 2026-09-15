@@ -26,7 +26,7 @@ import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
-} from "@cntyclub/ui-react";
+} from "@momentumworld/ui-react";
 import {
   BellIcon,
   BellOffIcon,

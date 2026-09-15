@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, ScrollArea, Skeleton } from "@cntyclub/ui-react";
+import { Button, ScrollArea, Skeleton } from "@momentumworld/ui-react";
 import { ArrowLeftIcon, DownloadIcon, FileTextIcon, MessageSquareTextIcon } from "lucide-react";
 import * as React from "react";
 

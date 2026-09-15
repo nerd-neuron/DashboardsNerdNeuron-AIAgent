@@ -1,6 +1,6 @@
 "use client";
 
-import { Avatar, AvatarFallback, AvatarImage, Button, cn } from "@cntyclub/ui-react";
+import { Avatar, AvatarFallback, AvatarImage, Button, cn } from "@momentumworld/ui-react";
 import { ArrowUpIcon, BotIcon, FileTextIcon, MicIcon, PaperclipIcon, SquareIcon, XIcon } from "lucide-react";
 import * as React from "react";
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, cn, Tooltip, TooltipContent, TooltipTrigger } from "@cntyclub/ui-react";
+import { Button, cn, Tooltip, TooltipContent, TooltipTrigger } from "@momentumworld/ui-react";
 import { CheckIcon, CopyIcon } from "lucide-react";
 import * as React from "react";
 

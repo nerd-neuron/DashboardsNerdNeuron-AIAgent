@@ -1,6 +1,6 @@
 "use client";
 
-import { cn } from "@cntyclub/ui-react";
+import { cn } from "@momentumworld/ui-react";
 import { AnimatePresence } from "motion/react";
 import * as React from "react";
 

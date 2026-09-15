@@ -1,6 +1,6 @@
 "use client";
 
-import { Checkbox, cn, Spinner } from "@cntyclub/ui-react";
+import { Checkbox, cn, Spinner } from "@momentumworld/ui-react";
 import { ListChecksIcon } from "lucide-react";
 import * as React from "react";
 

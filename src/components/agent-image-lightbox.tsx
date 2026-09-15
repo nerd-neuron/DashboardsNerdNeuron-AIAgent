@@ -1,6 +1,6 @@
 "use client";
 
-import { cn } from "@cntyclub/ui-react";
+import { cn } from "@momentumworld/ui-react";
 import { XIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import * as React from "react";

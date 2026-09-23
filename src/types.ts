@@ -254,6 +254,31 @@ export interface MessageSender {
   id: string;
   name: string;
   avatar_url?: string | null;
+  /**
+   * Set when the author is not a Country Club user — somebody speaking in a Discord
+   * thread the office assistant mirrors, before they linked their account. The id is
+   * then prefixed (`discord:…`) so it never collides with a user id.
+   */
+  source?: string;
+}
+
+/**
+ * Where in Discord a conversation also lives, when it does. Only the office
+ * assistant has these: a colleague's DM with the bot, or a thread it listens in.
+ */
+export interface DiscordConversationInfo {
+  kind: "dm" | "thread" | "channel";
+  channel_id: string;
+  guild_id: string;
+  guild_name: string;
+  name: string;
+  parent_name: string;
+  /** "#channel › thread", or "Direct message". */
+  label: string;
+  /** The place in Discord's web app. */
+  url: string;
+  is_current?: boolean;
+  location_available?: boolean;
 }
 
 /** Backend `config.context` block — thresholds for the context meter. */
@@ -371,6 +396,8 @@ export interface CollabConversationSummary {
   pinned: boolean;
   archived: boolean;
   draft_text: string;
+  /** Where this conversation also lives in Discord; null or absent for one that does not. */
+  discord?: DiscordConversationInfo | null;
 }
 
 /** A file uploaded to or generated in a conversation (files tab). */
@@ -484,7 +511,14 @@ export type AgentStreamEvent =
 
 export type ConversationSummary = Required<AgentModeSchemas["ConversationList"]>;
 
-export type AgentPublicConfig = AgentModeSchemas["AgentPublicConfig"];
+export type AgentPublicConfig = AgentModeSchemas["AgentPublicConfig"] & {
+  /**
+   * Whether this agent also answers in Discord: `available` is true only for the
+   * office assistant and switches the widget's Discord tab on; `enabled` says
+   * whether the bot is currently switched on.
+   */
+  discord?: { available: boolean; enabled: boolean };
+};
 
 /** Response of the chat and approval-resolve endpoints. */
 export interface ChatResponse extends Omit<AgentModeSchemas["AgentChatResponse"], "messages"> {

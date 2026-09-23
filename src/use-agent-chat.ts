@@ -7,6 +7,7 @@ import { dismissedMentions, dismissMentionId, onMentionDismissed } from "./menti
 import { clearOutbox, patchOutbox, readOutbox, writeOutbox } from "./outbox";
 import { AgentRealtimeClient } from "./realtime-client";
 import type {
+  DiscordConversationInfo,
   AgentConfig,
   AgentMessage,
   AgentPublicConfig,
@@ -208,6 +209,8 @@ export interface CurrentConversation {
   /** Events the caller worked on in this conversation (inferred from tool calls) — used to
    *  preselect / fix the event when making a host conversation public (design §1). */
   inferred_event_ids?: string[];
+  /** Where this conversation also lives in Discord (office assistant only). */
+  discord?: DiscordConversationInfo | null;
 }
 
 function buildOptimisticUserMessage(text: string, files?: File[], sender?: MessageSender): AgentMessage {
@@ -1272,6 +1275,7 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
                 scope_type: convo.scope_type,
                 title: convo.title,
                 visibility: convo.visibility,
+            discord: convo.discord ?? null,
               }
             : null,
         );
@@ -1333,6 +1337,7 @@ export function useAgentChat(config: AgentConfig): AgentChatState & AgentChatAct
             scope_type: convo.scope_type,
             title: convo.title,
             visibility: convo.visibility,
+            discord: convo.discord ?? null,
           });
         }
         setParticipants(payload.participants ?? []);

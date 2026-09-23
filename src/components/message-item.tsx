@@ -377,6 +377,7 @@ export function MessageItem({
           <div className="mb-0.5 flex items-center justify-end gap-1.5 text-muted-foreground text-xs">
             <span className="font-medium text-foreground/80">{sender.name}</span>
             {senderRole && ROLE_LABEL[senderRole] ? <span>· {ROLE_LABEL[senderRole]}</span> : null}
+            {sender.source ? <span>· via {sender.source === "discord" ? "Discord" : sender.source}</span> : null}
             <Avatar className="size-5">
               {sender.avatar_url ? <AvatarImage alt={sender.name} src={sender.avatar_url} /> : null}
               <AvatarFallback className="text-[9px]">{initials(sender.name)}</AvatarFallback>

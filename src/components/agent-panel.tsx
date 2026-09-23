@@ -38,6 +38,7 @@ import {
   LinkIcon,
   LockIcon,
   Maximize2Icon,
+  MessageCircleIcon,
   Minimize2Icon,
   SearchIcon,
   SparklesIcon,
@@ -253,6 +254,18 @@ export function AgentPanel({
     backendDraft: chat.myState?.draft_text,
   });
   const [view, setView] = React.useState<"chat" | "history" | "files" | "search">("chat");
+  // The office assistant also lives in Discord: its history can be narrowed to the
+  // conversations that are a Discord DM or thread. Other agents never see the filter.
+  const discordAvailable = Boolean(chat.agentInfo?.discord?.available);
+  const [historyFilter, setHistoryFilter] = React.useState<"all" | "discord">("all");
+  const shownConversations = React.useMemo(
+    () =>
+      historyFilter === "discord"
+        ? chat.conversations.filter((conversation) => Boolean(conversation.discord))
+        : chat.conversations,
+    [chat.conversations, historyFilter],
+  );
+  const currentDiscord = chat.currentConversation?.discord ?? null;
   const [conversationFiles, setConversationFiles] = React.useState<ConversationFile[]>([]);
   const [filesLoading, setFilesLoading] = React.useState(false);
   const [files, setFiles] = React.useState<File[]>([]);
@@ -703,6 +716,24 @@ export function AgentPanel({
             onSetVisibility={chat.setVisibility}
           />
         ) : null}
+        {/* This conversation is also a Discord DM or thread: the same messages, there. */}
+        {currentDiscord?.url ? (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  aria-label="Open in Discord"
+                  onClick={() => window.open(currentDiscord.url, "_blank", "noopener,noreferrer")}
+                  size="icon-sm"
+                  variant="ghost"
+                >
+                  <MessageCircleIcon />
+                </Button>
+              }
+            />
+            <TooltipContent>Open in Discord · {currentDiscord.label}</TooltipContent>
+          </Tooltip>
+        ) : null}
         {/* Share the whole conversation (public only) — the recipient lands on
             it at the latest message. */}
         {isPublic && conversationLink ? (
@@ -879,12 +910,34 @@ export function AgentPanel({
         />
       ) : view === "history" ? (
         <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-2">
-          {chat.conversations.length === 0 ? (
+          {discordAvailable ? (
+            <div className="flex items-center gap-1 px-1 pb-1" role="tablist" aria-label="Which conversations">
+              {(["all", "discord"] as const).map((key) => (
+                <button
+                  aria-selected={historyFilter === key}
+                  className={cn(
+                    "inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-xs",
+                    historyFilter === key ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-accent",
+                  )}
+                  key={key}
+                  onClick={() => setHistoryFilter(key)}
+                  role="tab"
+                  type="button"
+                >
+                  {key === "discord" ? <MessageCircleIcon className="size-3" /> : null}
+                  {key === "all" ? "All" : "Discord"}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          {shownConversations.length === 0 ? (
             <p className="p-4 text-center text-muted-foreground text-sm">
-              No conversations yet.
+              {historyFilter === "discord"
+                ? "No Discord conversations yet. A DM with the bot, or a thread it listens in, appears here."
+                : "No conversations yet."}
             </p>
           ) : (
-            chat.conversations.map((conversation) => (
+            shownConversations.map((conversation) => (
               <div
                 className="group flex items-center gap-1 rounded-lg hover:bg-accent"
                 key={conversation.id}
@@ -899,6 +952,15 @@ export function AgentPanel({
                 >
                   <span className="flex items-center gap-1.5">
                     <span className="min-w-0 flex-1 truncate text-sm">{conversation.title || "Untitled"}</span>
+                    {conversation.discord ? (
+                      <span
+                        className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
+                        title={conversation.discord.label}
+                      >
+                        <MessageCircleIcon className="size-2.5" />
+                        Discord
+                      </span>
+                    ) : null}
                     {conversation.visibility === "public" ? (
                       <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary">
                         <UsersIcon className="size-2.5" />

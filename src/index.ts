@@ -107,6 +107,7 @@ export type {
   ConversationSummary,
   ConversationVisibility,
   DescribeToolCall,
+  DiscordConversationInfo,
   DocumentBlock,
   DocumentFormat,
   DocumentVersion,

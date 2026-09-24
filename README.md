@@ -306,5 +306,5 @@ the timestamp's line.
 pnpm install     # uses a link: to the sibling UI kit repo for local dev
 pnpm typecheck
 pnpm build       # tsup → dist/
-./publish.sh     # publish to npm (needs NPM_TOKEN in .env)
+# publish: see "Publishing to npm" in CLAUDE.md — a web login, then a web-authenticated publish (publish.sh is retired)
 ```

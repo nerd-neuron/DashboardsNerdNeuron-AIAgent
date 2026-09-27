@@ -56,6 +56,7 @@ import { stripAttachmentNoise } from "../attachment-noise";
 import { buildAgentDeepLink } from "../deep-link";
 import { acceptAttribute, attachmentsEnabled, validateFile, type MediaCapabilities } from "../file-support";
 import { AGENT_MENTION_ID, type MentionItem } from "../mention";
+import { AgentLookContext } from "../look-context";
 import { groupMessages, type RenderItem } from "../message-group";
 import { dayKey, formatDayLabel } from "../message-time";
 import type { AgentChatActions, AgentChatState } from "../use-agent-chat";
@@ -83,7 +84,31 @@ import { ThinkingIndicator } from "./thinking-indicator";
 import { formatQuestionAnswers } from "./agent-question-card";
 import { ToolActivityGroup } from "./tool-activity-group";
 import { WelcomeCard } from "./welcome-card";
+import { PersonaEmptyState } from "./persona-empty-state";
+import { PersonaHeader } from "./persona-header";
 import { ToolApprovalCard } from "./tool-approval-card";
+
+/**
+ * The `persona` look, as overrides on the kit's own chat slots: every bubble the
+ * panel draws takes it wherever it is drawn, with no second copy of MessageItem.
+ * The agent's replies sit on cards, the user's words stay in ink (a colleague's
+ * keep their gold — only shape is set here), and the composer rests on the page.
+ */
+const PERSONA_LOOK = [
+  "bg-page-bg",
+  "[&_[data-slot=chat-message-bubble][data-from=assistant]]:max-w-full",
+  "[&_[data-slot=chat-message-bubble][data-from=assistant]]:rounded-2xl",
+  "[&_[data-slot=chat-message-bubble][data-from=assistant]]:border",
+  "[&_[data-slot=chat-message-bubble][data-from=assistant]]:border-border",
+  "[&_[data-slot=chat-message-bubble][data-from=assistant]]:bg-card",
+  "[&_[data-slot=chat-message-bubble][data-from=assistant]]:px-4",
+  "[&_[data-slot=chat-message-bubble][data-from=assistant]]:py-3",
+  "[&_[data-slot=chat-message-bubble][data-from=assistant]]:shadow-xs",
+  "[&_[data-slot=chat-message-bubble][data-from=user]]:rounded-2xl",
+  "[&_[data-slot=chat-message-bubble][data-from=user]]:px-4",
+  "[&_[data-slot=chat-message-bubble][data-from=user]]:py-2.5",
+  "[&_[data-slot=agent-composer]]:bg-transparent",
+].join(" ");
 
 /** CSS.escape with a safe fallback for older engines / SSR. */
 function cssEscape(value: string): string {
@@ -645,15 +670,222 @@ export function AgentPanel({
   // for those sends. Private chats always expect a reply.
   const showThinking = busy && !replyStreaming && chat.expectingReply;
 
+  const personaLook = config.appearance?.look === "persona";
+  // The controls every header carries, drawn in whichever header the look uses.
+  const headerActions = (
+  <ChatHeaderActions>
+  {chat.currentConversation ? (
+    <AgentVisibilityControl
+      config={config}
+      conversation={chat.currentConversation}
+      onNewConversation={() => {
+        chat.newChat();
+        setView("chat");
+      }}
+      onSetVisibility={chat.setVisibility}
+    />
+  ) : null}
+  {/* This conversation is also a Discord DM or thread: the same messages, there. */}
+  {currentDiscord?.url ? (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            aria-label="Open in Discord"
+            onClick={() => window.open(currentDiscord.url, "_blank", "noopener,noreferrer")}
+            size="icon-sm"
+            variant="ghost"
+          >
+            <MessageCircleIcon />
+          </Button>
+        }
+      />
+      <TooltipContent>Open in Discord · {currentDiscord.label}</TooltipContent>
+    </Tooltip>
+  ) : null}
+  {/* Share the whole conversation (public only) — the recipient lands on
+      it at the latest message. */}
+  {isPublic && conversationLink ? (
+    <CopyButton
+      icon={<LinkIcon />}
+      label="Copy link to this conversation"
+      size="icon-sm"
+      text={conversationLink}
+    />
+  ) : null}
+  {chat.contextMeter && meterActionable(chat.contextMeter) ? (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <button
+            aria-label={contextMeterLabel(chat.contextMeter)}
+            className="mr-0.5 inline-flex cursor-pointer items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default"
+            disabled={summarizing}
+            onClick={() => void chat.summarize()}
+            type="button"
+          >
+            <ContextMeter
+              lockAt={chat.contextMeter.lock_at}
+              pct={chat.contextMeter.pct}
+              size={18}
+              state={chat.contextMeter.state}
+              summarizeAt={chat.contextMeter.summarize_at}
+              warnAt={chat.contextMeter.warn_at}
+            />
+          </button>
+        }
+      />
+      <TooltipContent>
+        {contextMeterLabel(chat.contextMeter)}
+        {summarizing ? "" : " · Click to summarize now"}
+      </TooltipContent>
+    </Tooltip>
+  ) : null}
+
+  {chat.conversationId ? (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            aria-label={chat.myState?.muted ? "Unmute conversation" : "Mute conversation"}
+            onClick={() => void chat.setMuted(!chat.myState?.muted)}
+            size="icon-sm"
+            variant="ghost"
+          >
+            {chat.myState?.muted ? <BellOffIcon /> : <BellIcon />}
+          </Button>
+        }
+      />
+      <TooltipContent>{chat.myState?.muted ? "Muted" : "Mute"}</TooltipContent>
+    </Tooltip>
+  ) : null}
+
+  <Tooltip>
+    <TooltipTrigger
+      render={
+        <Button
+          aria-label="Search"
+          onClick={() => setView(view === "search" ? "chat" : "search")}
+          size="icon-sm"
+          variant="ghost"
+        >
+          <SearchIcon />
+        </Button>
+      }
+    />
+    <TooltipContent>Search</TooltipContent>
+  </Tooltip>
+
+  <Tooltip>
+    <TooltipTrigger
+      render={
+        <Button
+          aria-label="Conversation history"
+          onClick={view === "history" ? () => setView("chat") : openHistory}
+          size="icon-sm"
+          variant="ghost"
+        >
+          <HistoryIcon />
+        </Button>
+      }
+    />
+    <TooltipContent>History</TooltipContent>
+  </Tooltip>
+
+  {chat.conversationId ? (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            aria-label="Files"
+            onClick={view === "files" ? () => setView("chat") : openFiles}
+            size="icon-sm"
+            variant="ghost"
+          >
+            <FolderIcon />
+          </Button>
+        }
+      />
+      <TooltipContent>Files</TooltipContent>
+    </Tooltip>
+  ) : null}
+
+  <Tooltip>
+    <TooltipTrigger
+      render={
+        <Button
+          aria-label="New chat"
+          onClick={() => {
+            chat.newChat();
+            setView("chat");
+          }}
+          size="icon-sm"
+          variant="ghost"
+        >
+          <SquarePenIcon />
+        </Button>
+      }
+    />
+    <TooltipContent>New chat</TooltipContent>
+  </Tooltip>
+
+  {canToggleAgentMode ? (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            aria-label={agentMode ? "Exit Agent Mode" : "Enter Agent Mode"}
+            onClick={onToggleAgentMode}
+            size="icon-sm"
+            variant="ghost"
+          >
+            {agentMode ? <Minimize2Icon /> : <Maximize2Icon />}
+          </Button>
+        }
+      />
+      <TooltipContent>{agentMode ? "Exit Agent Mode" : "Agent Mode"}</TooltipContent>
+    </Tooltip>
+  ) : null}
+
+  <Button
+    aria-label={collapseToSide ? "Collapse agent" : "Close"}
+    onClick={onClose}
+    size="icon-sm"
+    variant="ghost"
+  >
+    {collapseToSide ? <ChevronsRightIcon /> : <XIcon />}
+  </Button>
+  </ChatHeaderActions>
+  );
+  const participantAvatars = chat.participants.length > 1 ? (
+    <AvatarGroup
+      className="ml-0.5"
+      items={chat.participants.map((participant) => ({
+        alt: participant.name,
+        name: participant.name,
+        src: participant.avatar_url ?? undefined,
+      }))}
+      max={4}
+      showNameOnHover
+      size="sm"
+    />
+  ) : null;
+
   return (
     // The API client, for the parts of the tree that talk to the backend on
     // their own (the document editor loads, saves and versions a file).
     <AgentApiProvider config={config}>
+    <AgentLookContext.Provider value={personaLook ? "persona" : "classic"}>
     <div
       className={cn(
         "relative flex min-h-0 flex-col overflow-hidden bg-background text-foreground",
+        // A container only in the persona look, whose question chips lay out by the
+        // panel's width — the classic panel must size exactly as it always has.
+        personaLook && "@container/agent",
+        personaLook && PERSONA_LOOK,
         className,
       )}
+      data-look={personaLook ? "persona" : "classic"}
       data-slot="agent-panel"
       onDragEnter={onDragEnter}
       onDragLeave={onDragLeave}
@@ -678,6 +910,16 @@ export function AgentPanel({
         </div>
       ) : null}
       {/* Header */}
+      {personaLook ? (
+        <PersonaHeader
+          actions={headerActions}
+          busy={busy}
+          name={agentName}
+          persona={config.persona}
+          start={participantAvatars}
+          status={typingLabel || config.tagline}
+        />
+      ) : (
       <ChatHeader>
         <div className="flex min-w-0 flex-1 items-center gap-2.5">
           <ChatHeaderAvatar />
@@ -689,205 +931,12 @@ export function AgentPanel({
               <div className="truncate text-muted-foreground text-xs">{config.tagline}</div>
             ) : null}
           </ChatHeaderTitle>
-          {chat.participants.length > 1 ? (
-            <AvatarGroup
-              className="ml-0.5"
-              items={chat.participants.map((participant) => ({
-                alt: participant.name,
-                name: participant.name,
-                src: participant.avatar_url ?? undefined,
-              }))}
-              max={4}
-              showNameOnHover
-              size="sm"
-            />
-          ) : null}
+          {participantAvatars}
         </div>
 
-        <ChatHeaderActions>
-        {chat.currentConversation ? (
-          <AgentVisibilityControl
-            config={config}
-            conversation={chat.currentConversation}
-            onNewConversation={() => {
-              chat.newChat();
-              setView("chat");
-            }}
-            onSetVisibility={chat.setVisibility}
-          />
-        ) : null}
-        {/* This conversation is also a Discord DM or thread: the same messages, there. */}
-        {currentDiscord?.url ? (
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  aria-label="Open in Discord"
-                  onClick={() => window.open(currentDiscord.url, "_blank", "noopener,noreferrer")}
-                  size="icon-sm"
-                  variant="ghost"
-                >
-                  <MessageCircleIcon />
-                </Button>
-              }
-            />
-            <TooltipContent>Open in Discord · {currentDiscord.label}</TooltipContent>
-          </Tooltip>
-        ) : null}
-        {/* Share the whole conversation (public only) — the recipient lands on
-            it at the latest message. */}
-        {isPublic && conversationLink ? (
-          <CopyButton
-            icon={<LinkIcon />}
-            label="Copy link to this conversation"
-            size="icon-sm"
-            text={conversationLink}
-          />
-        ) : null}
-        {chat.contextMeter && meterActionable(chat.contextMeter) ? (
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <button
-                  aria-label={contextMeterLabel(chat.contextMeter)}
-                  className="mr-0.5 inline-flex cursor-pointer items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default"
-                  disabled={summarizing}
-                  onClick={() => void chat.summarize()}
-                  type="button"
-                >
-                  <ContextMeter
-                    lockAt={chat.contextMeter.lock_at}
-                    pct={chat.contextMeter.pct}
-                    size={18}
-                    state={chat.contextMeter.state}
-                    summarizeAt={chat.contextMeter.summarize_at}
-                    warnAt={chat.contextMeter.warn_at}
-                  />
-                </button>
-              }
-            />
-            <TooltipContent>
-              {contextMeterLabel(chat.contextMeter)}
-              {summarizing ? "" : " · Click to summarize now"}
-            </TooltipContent>
-          </Tooltip>
-        ) : null}
-
-        {chat.conversationId ? (
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  aria-label={chat.myState?.muted ? "Unmute conversation" : "Mute conversation"}
-                  onClick={() => void chat.setMuted(!chat.myState?.muted)}
-                  size="icon-sm"
-                  variant="ghost"
-                >
-                  {chat.myState?.muted ? <BellOffIcon /> : <BellIcon />}
-                </Button>
-              }
-            />
-            <TooltipContent>{chat.myState?.muted ? "Muted" : "Mute"}</TooltipContent>
-          </Tooltip>
-        ) : null}
-
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                aria-label="Search"
-                onClick={() => setView(view === "search" ? "chat" : "search")}
-                size="icon-sm"
-                variant="ghost"
-              >
-                <SearchIcon />
-              </Button>
-            }
-          />
-          <TooltipContent>Search</TooltipContent>
-        </Tooltip>
-
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                aria-label="Conversation history"
-                onClick={view === "history" ? () => setView("chat") : openHistory}
-                size="icon-sm"
-                variant="ghost"
-              >
-                <HistoryIcon />
-              </Button>
-            }
-          />
-          <TooltipContent>History</TooltipContent>
-        </Tooltip>
-
-        {chat.conversationId ? (
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  aria-label="Files"
-                  onClick={view === "files" ? () => setView("chat") : openFiles}
-                  size="icon-sm"
-                  variant="ghost"
-                >
-                  <FolderIcon />
-                </Button>
-              }
-            />
-            <TooltipContent>Files</TooltipContent>
-          </Tooltip>
-        ) : null}
-
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                aria-label="New chat"
-                onClick={() => {
-                  chat.newChat();
-                  setView("chat");
-                }}
-                size="icon-sm"
-                variant="ghost"
-              >
-                <SquarePenIcon />
-              </Button>
-            }
-          />
-          <TooltipContent>New chat</TooltipContent>
-        </Tooltip>
-
-        {canToggleAgentMode ? (
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  aria-label={agentMode ? "Exit Agent Mode" : "Enter Agent Mode"}
-                  onClick={onToggleAgentMode}
-                  size="icon-sm"
-                  variant="ghost"
-                >
-                  {agentMode ? <Minimize2Icon /> : <Maximize2Icon />}
-                </Button>
-              }
-            />
-            <TooltipContent>{agentMode ? "Exit Agent Mode" : "Agent Mode"}</TooltipContent>
-          </Tooltip>
-        ) : null}
-
-        <Button
-          aria-label={collapseToSide ? "Collapse agent" : "Close"}
-          onClick={onClose}
-          size="icon-sm"
-          variant="ghost"
-        >
-          {collapseToSide ? <ChevronsRightIcon /> : <XIcon />}
-        </Button>
-        </ChatHeaderActions>
+        {headerActions}
       </ChatHeader>
+      )}
 
       {view === "search" ? (
         <SearchView
@@ -1006,6 +1055,14 @@ export function AgentPanel({
           >
             {booting ? (
               <BootLoader />
+            ) : chat.messages.length === 0 && !chat.sending && personaLook ? (
+              <PersonaEmptyState
+                greeting={config.persona?.greeting}
+                name={agentName}
+                onSend={(message) => handleSubmit(message)}
+                suggestions={suggestions}
+                welcome={config.welcome}
+              />
             ) : chat.messages.length === 0 && !chat.sending ? (
               <ChatEmptyState>
                 <ChatEmptyStateIcon />
@@ -1226,7 +1283,9 @@ export function AgentPanel({
             placeholder={
               chat.pendingApprovals.length > 0
                 ? "Approve or decline the pending action first…"
-                : `Ask ${agentName}…`
+                : personaLook
+                  ? `Message ${agentName}…`
+                  : `Ask ${agentName}…`
             }
             value={draft}
             voiceEnabled={chat.agentInfo?.voice_enabled}
@@ -1235,6 +1294,7 @@ export function AgentPanel({
         </Chat>
       )}
     </div>
+    </AgentLookContext.Provider>
     </AgentApiProvider>
   );
 }

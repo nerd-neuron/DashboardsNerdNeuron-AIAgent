@@ -110,6 +110,39 @@ A `focus` becomes the subject of the turn: every tool call uses that id, and the
 told **not** to list the user's records to find it, nor to ask which one they mean. It
 still asks before *leaving* that record.
 
+A page whose layout the agent may change says so with `dashboard` — the AI event
+dashboard, where the assistant adds a tab when the plan reaches it:
+
+```ts
+dashboard: { tabs: ["brief", "agenda"] },   // the tab keys on the dashboard now
+```
+
+Its presence is what makes the backend offer `arrange_dashboard`; the tool acts with the
+signed-in user's own access to the dinner's layout, so a teammate who may not change the
+layout is told so rather than shown a tab that was never added.
+
+## A conversation with a person (`appearance.look: "persona"`)
+
+The default look is the compact assistant every dashboard has. `persona` draws the
+conversation the way the AI event dashboard's Ada is designed: the agent's portrait at the
+top with its name on a chip, its replies on cards, yours in ink, the suggestions as reply
+chips by the composer, a single short question as tappable replies (the likeliest in ink
+with an arrow) and a set of questions as option chips with one **Continue**.
+
+```ts
+appearance: { look: "persona" },
+persona: {
+  videoUrl: "/ada/ada-wave.mp4",    // played once, muted, inline; a tap plays it again
+  posterUrl: "/ada/ada-poster.jpg", // its first frame — and what reduced motion shows
+  greeting: "Hi, I'm Ada. Tell me about the dinner you're planning.",
+},
+```
+
+Everything is the kit's tokens; the look is a set of overrides on the kit's own chat
+slots, so dark mode, a colleague's gold bubble and every block type keep working. Without
+a `persona` the header shows the kit's orb. The answers a chip card sends are exactly what
+the classic card sends.
+
 ## Dashboard instructions (`instructions`)
 
 Product knowledge only the host app has — what its tabs and lists are, which states and
@@ -293,6 +326,7 @@ the timestamp's line.
 - `AgentPanel` — just the chat surface, for custom shells.
 - `AgentQuestionCard` / `formatQuestionAnswers` — the agent's question card, for custom shells.
 - `AgentSpotlightCard` / `WelcomeCard` — the spotlight record and the first-visit card, for custom shells.
+- `PersonaHeader` / `PersonaAvatar` / `PersonaEmptyState` / `ReplyChips` / `AgentQuestionChips` — the `persona` look's parts, for custom shells; `useAgentLook` reads the look inside a panel.
 - `AgentMentionAlerts` — mention chips above a host app's own launcher (closed state).
 - `useAgentChat(config)` — headless chat state (messages, approvals, conversations).
 - `useAgentMentions(config)` — headless unread-@-mention watcher.

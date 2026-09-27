@@ -632,6 +632,29 @@ export interface AgentPageContext {
     anchors: Array<string | { id: string; label?: string }>;
     presets?: string[];
   };
+  /**
+   * Announces a dashboard the agent may lay out — the AI event dashboard, whose
+   * tabs the assistant adds as the plan reaches them. Its presence is what makes the
+   * backend offer `arrange_dashboard`; `tabs` are the tab keys on the dashboard now.
+   */
+  dashboard?: {
+    tabs: string[];
+  };
+}
+
+/**
+ * The face of the agent in the {@link AgentConfig.appearance} `persona` look: a
+ * portrait at the top of the conversation with the agent's name on a chip under it.
+ * A `videoUrl` (muted, inline, played once) wins over `avatarUrl`; `posterUrl` is its
+ * first frame and what a reader who prefers reduced motion sees instead.
+ */
+export interface AgentPersona {
+  avatarUrl?: string;
+  /** Played once when the panel opens (a tap on the portrait plays it again). */
+  videoUrl?: string;
+  posterUrl?: string;
+  /** The agent's first message in a fresh conversation. */
+  greeting?: string;
 }
 
 /** See {@link AgentConfig.welcome}. */
@@ -748,7 +771,16 @@ export interface AgentConfig {
     panelHeight?: number;
     /** Hide the floating button (render the panel through your own trigger). */
     hideLauncher?: boolean;
+    /**
+     * `classic` (default) is the compact assistant every dashboard has had.
+     * `persona` is a conversation with a person: the agent's portrait and name at
+     * the top, its replies on cards, the user's in ink, a single-choice question as
+     * reply chips and a set of questions as option chips. Pair it with {@link AgentConfig.persona}.
+     */
+    look?: "classic" | "persona";
   };
+  /** The agent's portrait for the `persona` look. */
+  persona?: AgentPersona;
   /** Open/close behaviour of the (uncontrolled) widget. */
   behavior?: {
     /**

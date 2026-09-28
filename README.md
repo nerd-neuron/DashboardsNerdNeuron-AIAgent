@@ -138,10 +138,29 @@ persona: {
 },
 ```
 
-Everything is the kit's tokens; the look is a set of overrides on the kit's own chat
-slots, so dark mode, a colleague's gold bubble and every block type keep working. Without
-a `persona` the header shows the kit's orb. The answers a chip card sends are exactly what
-the classic card sends.
+Everything is the kit's tokens, and the parts are the kit's own (`ChatPersona`,
+`ChatReplies`, `ChatChoices`, `ChatShade` — ui-react 0.18.0), so dark mode, a colleague's
+gold bubble and every block type keep working. Without a `persona` the header shows the
+kit's orb. The answers a chip card sends are exactly what the classic card sends.
+
+### The agent speaks first (`persona.opening`)
+
+`opening` replaces the greeting on a fresh conversation with a question of the agent's own:
+a line, an optional card under it, and replies answered with one tap (each sends its
+`message`). Pass a function to decide at render — the AI dashboard asks "are you Dana
+Whitfield, Head of Field Marketing at Lumen?" with the profile it has, and returns null
+after the welcome so a later new chat opens on the ordinary greeting.
+
+### The stage (`presentation="stage"`)
+
+`<AgentWidget presentation="stage">` draws the docked panel full screen: the conversation
+centred at a reading width, the portrait large, the persona look whatever `appearance`
+says, and its close control a labelled way on (`stageExitLabel`, e.g. "Open the
+dashboard"). It is the docked branch, not a second one, so a host switching `"stage"` ↔
+`"docked"` keeps the same conversation mounted — the AI dashboard opens a first visit on
+the stage and shrinks it into its side pane once Ada has built something.
+`onBusyChange(busy)` says when the agent starts and finishes answering, so a host can wait
+for a reply to land before moving the conversation.
 
 ## Dashboard instructions (`instructions`)
 
@@ -326,7 +345,7 @@ the timestamp's line.
 - `AgentPanel` — just the chat surface, for custom shells.
 - `AgentQuestionCard` / `formatQuestionAnswers` — the agent's question card, for custom shells.
 - `AgentSpotlightCard` / `WelcomeCard` — the spotlight record and the first-visit card, for custom shells.
-- `PersonaHeader` / `PersonaAvatar` / `PersonaEmptyState` / `ReplyChips` / `AgentQuestionChips` — the `persona` look's parts, for custom shells; `useAgentLook` reads the look inside a panel.
+- `PersonaHeader` / `PersonaMedia` / `PersonaEmptyState` / `ReplyChips` / `AgentQuestionChips` — the `persona` look's parts, for custom shells; `useAgentLook` reads the look inside a panel.
 - `AgentMentionAlerts` — mention chips above a host app's own launcher (closed state).
 - `useAgentChat(config)` — headless chat state (messages, approvals, conversations).
 - `useAgentMentions(config)` — headless unread-@-mention watcher.

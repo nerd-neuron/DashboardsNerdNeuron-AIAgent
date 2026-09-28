@@ -23,7 +23,7 @@ export {
   isReplyQuestion,
 } from "./components/agent-question-chips";
 export { AgentSpotlightCard, type AgentSpotlightCardProps } from "./components/agent-spotlight-card";
-export { PersonaAvatar, type PersonaAvatarProps } from "./components/persona-avatar";
+export { PersonaMedia, type PersonaMediaProps } from "./components/persona-avatar";
 export { PersonaEmptyState, type PersonaEmptyStateProps } from "./components/persona-empty-state";
 export { PersonaHeader, type PersonaHeaderProps } from "./components/persona-header";
 export { ReplyChips, type ReplyChipsProps } from "./components/reply-chips";
@@ -98,6 +98,7 @@ export type {
   AgentModeSchemas,
   AgentPageContext,
   AgentPageMapping,
+  AgentOpening,
   AgentPersona,
   AgentQuestion,
   AgentWelcomeCard,

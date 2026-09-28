@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import type { components } from "./api/schema";
 
 /**
@@ -635,10 +637,12 @@ export interface AgentPageContext {
   /**
    * Announces a dashboard the agent may lay out — the AI event dashboard, whose
    * tabs the assistant adds as the plan reaches them. Its presence is what makes the
-   * backend offer `arrange_dashboard`; `tabs` are the tab keys on the dashboard now.
+   * backend offer `arrange_dashboard`; `tabs` are the tab keys on the dashboard now, and
+   * `first_visit` says the person has just opened it for the first time (the welcome).
    */
   dashboard?: {
     tabs: string[];
+    first_visit?: boolean;
   };
 }
 
@@ -655,6 +659,22 @@ export interface AgentPersona {
   posterUrl?: string;
   /** The agent's first message in a fresh conversation. */
   greeting?: string;
+  /**
+   * The agent speaks first, and asks something: its opening line (instead of the
+   * greeting), an optional card under it (a profile, the dinner), and replies the user
+   * answers with one tap — each sends its `message` as the user's first message. Shown
+   * on a fresh conversation only; the suggestions are not shown alongside it. A function
+   * is read at render, for an opening that depends on who is signed in or on the page
+   * (return null to fall back to the greeting).
+   */
+  opening?: AgentOpening | (() => AgentOpening | null | undefined);
+}
+
+/** See {@link AgentPersona.opening}. */
+export interface AgentOpening {
+  message: string;
+  card?: ReactNode;
+  replies: { label: string; message: string }[];
 }
 
 /** See {@link AgentConfig.welcome}. */

@@ -1,6 +1,6 @@
 "use client";
 
-import { cn, Input } from "@momentumworld/ui-react";
+import { ChatChoice, ChatChoices, ChatReply, Input } from "@momentumworld/ui-react";
 import { ArrowRightIcon, PlusIcon } from "lucide-react";
 import * as React from "react";
 
@@ -22,24 +22,6 @@ export function isReplyQuestion(questions: AgentQuestion[]): boolean {
     question.options.length > 0 &&
     question.options.length <= 4 &&
     question.options.every((option) => !option.description && option.label.length <= 48)
-  );
-}
-
-function Chip({ active, children, onClick }: { active: boolean; children: React.ReactNode; onClick: () => void }) {
-  return (
-    <button
-      aria-pressed={active}
-      className={cn(
-        "inline-flex cursor-pointer items-center gap-1 rounded-full border px-3 py-1.5 text-sm transition-colors",
-        active
-          ? "border-primary bg-primary text-primary-foreground"
-          : "border-border bg-background text-foreground hover:bg-accent",
-      )}
-      onClick={onClick}
-      type="button"
-    >
-      {children}
-    </button>
   );
 }
 
@@ -169,15 +151,16 @@ export function AgentQuestionChips({ onSubmit, questions }: AgentQuestionChipsPr
                   value={typed}
                 />
               ) : (
-                <div className="flex flex-wrap gap-1.5">
+                <ChatChoices multiple={Boolean(question.multi_select)}>
                   {question.options.map((option) => (
-                    <Chip
-                      active={(picked[question.id] ?? []).includes(option.label)}
+                    <ChatChoice
                       key={option.label}
                       onClick={() => toggle(question, option.label)}
+                      selected={(picked[question.id] ?? []).includes(option.label)}
+                      title={option.description || undefined}
                     >
                       {option.label}
-                    </Chip>
+                    </ChatChoice>
                   ))}
                   {question.allow_other !== false ? (
                     adding === question.id || typed ? (
@@ -206,21 +189,15 @@ export function AgentQuestionChips({ onSubmit, questions }: AgentQuestionChipsPr
                       </button>
                     )
                   ) : null}
-                </div>
+                </ChatChoices>
               )}
             </fieldset>
           );
         })}
       </div>
-      <button
-        className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-primary px-4 py-2.5 font-semibold text-primary-foreground text-sm shadow-xs transition-opacity hover:opacity-90 disabled:cursor-default disabled:opacity-40"
-        disabled={!ready || sent}
-        onClick={() => send(collect())}
-        type="button"
-      >
+      <ChatReply disabled={!ready || sent} onClick={() => send(collect())} variant="primary">
         Continue
-        <ArrowRightIcon aria-hidden className="size-4" />
-      </button>
+      </ChatReply>
     </div>
   );
 }

@@ -26,8 +26,16 @@ export interface AgentWidgetProps {
    *   fullscreen overlay on smaller screens). Open state is controlled by the
    *   host via `open`/`onOpenChange`. Page-follow navigation stays enabled so
    *   the agent can drive the main view alongside the chat.
+   * - `"stage"`: docked, drawn as the full-screen stage — the conversation centred on
+   *   the page, the portrait large — for a dashboard that opens on its assistant.
+   *   Switching `"stage"` ↔ `"docked"` keeps the same conversation mounted (nothing
+   *   reloads), so a host can shrink the stage into its side pane mid-conversation.
    */
-  presentation?: "floating" | "docked";
+  presentation?: "floating" | "docked" | "stage";
+  /** On the stage, the words on the way on (its close control), e.g. "Open the dashboard". */
+  stageExitLabel?: string;
+  /** Told whenever the agent starts or finishes answering — a host can wait for a reply to land. */
+  onBusyChange?: (busy: boolean) => void;
 }
 
 /**
@@ -60,11 +68,16 @@ export function AgentWidget({
   onOpenChange,
   open: controlledOpen,
   presentation = "floating",
+  stageExitLabel,
+  onBusyChange,
 }: AgentWidgetProps) {
   const behavior = config.behavior ?? {};
   const position = config.appearance?.position ?? "bottom-right";
   const isControlled = controlledOpen !== undefined;
-  const isDocked = presentation === "docked";
+  // The stage is a way of drawing the docked panel, not a second one: the same branch,
+  // the same element, so moving between the two never remounts the conversation.
+  const isDocked = presentation === "docked" || presentation === "stage";
+  const isStage = presentation === "stage";
   const storageKey = `cc-agent-open:${config.clientId}`;
 
   const [uncontrolledOpen, setUncontrolledOpen] = React.useState(false);
@@ -107,6 +120,13 @@ export function AgentWidget({
   const fullscreen = !isDesktop || agentMode;
 
   const chat = useAgentChat(config);
+  const onBusyChangeRef = React.useRef(onBusyChange);
+  onBusyChangeRef.current = onBusyChange;
+  // Busy is the panel's own notion: sending, or streaming the reply that follows an approval.
+  const answering = chat.sending || chat.resolvingApprovalId !== null;
+  React.useEffect(() => {
+    onBusyChangeRef.current?.(answering);
+  }, [answering]);
   const alwaysApprove = useAlwaysApprove(config.clientId);
   const { messages, pendingApprovals, resolveApproval, resolvingApprovalId, sending } = chat;
   const myUserId = React.useMemo(
@@ -471,6 +491,8 @@ export function AgentWidget({
                 onClose={closePanel}
                 onOpenMention={openMention}
                 onToggleAgentMode={() => {}}
+                stage={isStage}
+                stageExitLabel={stageExitLabel}
               />
             </motion.div>
           ) : null}

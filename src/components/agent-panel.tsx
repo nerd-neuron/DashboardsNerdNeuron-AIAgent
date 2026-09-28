@@ -28,6 +28,7 @@ import {
   TooltipTrigger,
 } from "@momentumworld/ui-react";
 import {
+  ArrowRightIcon,
   BellIcon,
   BellOffIcon,
   ChevronDownIcon,
@@ -64,6 +65,8 @@ import { useComposerDraft } from "../use-composer-draft";
 import type {
   AgentConfig,
   AgentMessage,
+  AgentOpening,
+  AgentPersona,
   ConversationFile,
   MentionNotification,
   QuestionAnswers,
@@ -249,7 +252,31 @@ export interface AgentPanelProps {
    * collapses the panel to the side rather than dismissing a dialog.
    */
   collapseToSide?: boolean;
+  /**
+   * The full-screen stage: the conversation centred on the page, the portrait large,
+   * the persona look whatever `appearance.look` says — how a dashboard opens on its
+   * assistant. Its close control is a labelled way on (`stageExitLabel`) rather than
+   * an icon, because leaving the stage shows the page, it does not end the chat.
+   */
+  stage?: boolean;
+  /** The words on the stage's way on, e.g. "Open the dashboard". */
+  stageExitLabel?: string;
   className?: string;
+}
+
+/**
+ * The persona's opening, read at render. A function is the host's way to write it from
+ * what it knows now (who the viewer is, whether this is their first visit); a throw there
+ * must cost the opening, not the panel.
+ */
+function readOpening(opening: AgentPersona["opening"]): AgentOpening | undefined {
+  if (typeof opening !== "function") return opening ?? undefined;
+  try {
+    return opening() ?? undefined;
+  } catch (error) {
+    console.error("[agent-react] persona.opening threw; showing the greeting instead.", error);
+    return undefined;
+  }
 }
 
 /**
@@ -269,6 +296,8 @@ export function AgentPanel({
   onClose,
   onOpenMention,
   onToggleAgentMode,
+  stage = false,
+  stageExitLabel,
 }: AgentPanelProps) {
   // Unsent composer text, persisted in localStorage so it survives closing /
   // reopening the widget and page reloads (the panel unmounts on close).
@@ -670,7 +699,7 @@ export function AgentPanel({
   // for those sends. Private chats always expect a reply.
   const showThinking = busy && !replyStreaming && chat.expectingReply;
 
-  const personaLook = config.appearance?.look === "persona";
+  const personaLook = stage || config.appearance?.look === "persona";
   // The controls every header carries, drawn in whichever header the look uses.
   const headerActions = (
   <ChatHeaderActions>
@@ -847,14 +876,21 @@ export function AgentPanel({
     </Tooltip>
   ) : null}
 
-  <Button
-    aria-label={collapseToSide ? "Collapse agent" : "Close"}
-    onClick={onClose}
-    size="icon-sm"
-    variant="ghost"
-  >
-    {collapseToSide ? <ChevronsRightIcon /> : <XIcon />}
-  </Button>
+  {stage ? (
+    <Button className="ml-1 rounded-full" onClick={onClose} size="sm" variant="outline">
+      {stageExitLabel ?? "Continue"}
+      <ArrowRightIcon />
+    </Button>
+  ) : (
+    <Button
+      aria-label={collapseToSide ? "Collapse agent" : "Close"}
+      onClick={onClose}
+      size="icon-sm"
+      variant="ghost"
+    >
+      {collapseToSide ? <ChevronsRightIcon /> : <XIcon />}
+    </Button>
+  )}
   </ChatHeaderActions>
   );
   const participantAvatars = chat.participants.length > 1 ? (
@@ -916,6 +952,7 @@ export function AgentPanel({
           busy={busy}
           name={agentName}
           persona={config.persona}
+          stage={stage}
           start={participantAvatars}
           status={typingLabel || config.tagline}
         />
@@ -1049,7 +1086,7 @@ export function AgentPanel({
       ) : (
         <Chat>
           <ChatScroller
-            className={cn(agentMode && "mx-auto w-full max-w-3xl")}
+            className={cn(agentMode && "mx-auto w-full max-w-3xl", stage && "mx-auto w-full max-w-[42rem]")}
             onReachBottom={handleReachBottom}
             onReachTop={chat.loadOlder}
           >
@@ -1058,6 +1095,7 @@ export function AgentPanel({
             ) : chat.messages.length === 0 && !chat.sending && personaLook ? (
               <PersonaEmptyState
                 greeting={config.persona?.greeting}
+                opening={readOpening(config.persona?.opening)}
                 name={agentName}
                 onSend={(message) => handleSubmit(message)}
                 suggestions={suggestions}
@@ -1266,7 +1304,7 @@ export function AgentPanel({
           <AgentComposer
             acceptAttribute={acceptAttribute(config, caps)}
             busy={busy || summarizing}
-            className={cn(agentMode && "mx-auto w-full max-w-3xl")}
+            className={cn(agentMode && "mx-auto w-full max-w-3xl", stage && "mx-auto w-full max-w-[42rem]")}
             disabled={chat.pendingApprovals.length > 0}
             files={files}
             // Put the caret where the user is about to type: a fresh chat, or a

@@ -6,7 +6,6 @@ export { AgentApiClient, AgentApiError } from "./api-client";
 export { AgentApiProvider, useAgentApi } from "./api-context";
 export { normalizeGrid, parseCsv, toCsv } from "./csv";
 export { humanizeLabel } from "./label";
-export { AgentLookContext, type AgentLook, useAgentLook } from "./look-context";
 export { AgentRealtimeClient, type RealtimeStatus } from "./realtime-client";
 export { AgentComposer, type AgentComposerProps } from "./components/agent-composer";
 export { AgentImageLightbox, type AgentImageLightboxProps } from "./components/agent-image-lightbox";
@@ -17,16 +16,7 @@ export {
   type AgentQuestionCardProps,
   formatQuestionAnswers,
 } from "./components/agent-question-card";
-export {
-  AgentQuestionChips,
-  type AgentQuestionChipsProps,
-  isReplyQuestion,
-} from "./components/agent-question-chips";
 export { AgentSpotlightCard, type AgentSpotlightCardProps } from "./components/agent-spotlight-card";
-export { PersonaMedia, type PersonaMediaProps } from "./components/persona-avatar";
-export { PersonaEmptyState, type PersonaEmptyStateProps } from "./components/persona-empty-state";
-export { PersonaHeader, type PersonaHeaderProps } from "./components/persona-header";
-export { ReplyChips, type ReplyChipsProps } from "./components/reply-chips";
 export { WelcomeCard, type WelcomeCardProps } from "./components/welcome-card";
 export {
   AgentVisibilityControl,
@@ -98,8 +88,6 @@ export type {
   AgentModeSchemas,
   AgentPageContext,
   AgentPageMapping,
-  AgentOpening,
-  AgentPersona,
   AgentQuestion,
   AgentWelcomeCard,
   AgentPublicConfig,

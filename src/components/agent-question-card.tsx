@@ -4,10 +4,8 @@ import { Button, cn, Textarea } from "@momentumworld/ui-react";
 import { CheckIcon, CircleHelpIcon, PencilLineIcon } from "lucide-react";
 import * as React from "react";
 
-import { useAgentLook } from "../look-context";
-import { forReading } from "../question-reading";
+import { humanizeLabel } from "../label";
 import type { AgentQuestion, QuestionAnswer, QuestionAnswers, QuestionsBlock } from "../types";
-import { AgentQuestionChips } from "./agent-question-chips";
 
 /** The pseudo-label the free-text choice is filed under while answering. */
 const OTHER = "__other__";
@@ -22,6 +20,24 @@ export interface AgentQuestionCardProps {
   onSubmit?: (answers: QuestionAnswers) => void;
   /** Show the questions without letting them be answered. */
   readOnly?: boolean;
+}
+
+/** An option the card already provides. Two "Other" rows means one that does nothing. */
+const REDUNDANT_OTHER = /^(other|something else|none of (these|the above)|custom)\b/i;
+
+/**
+ * The questions as a person should read them: labels rewritten out of
+ * `snake_case`, the model's own duplicate "Other" dropped, sentence-cased text.
+ */
+function forReading(questions: AgentQuestion[]): AgentQuestion[] {
+  return questions.map((question) => ({
+    ...question,
+    header: humanizeLabel(question.header ?? ""),
+    options: (question.options ?? [])
+      .filter((option) => !REDUNDANT_OTHER.test(option.label ?? ""))
+      .map((option) => ({ ...option, label: humanizeLabel(option.label ?? "") })),
+    question: question.question ? question.question[0].toUpperCase() + question.question.slice(1) : "",
+  }));
 }
 
 /** Human summary of one answer, for the answered state. */
@@ -117,22 +133,8 @@ export function AgentQuestionCard({ block, onSubmit, readOnly = false }: AgentQu
   // away — including free-text ones, which live outside `answers` until collected.
   const [collected, setCollected] = React.useState<QuestionAnswers | null>(null);
   const sent = collected !== null;
-  const look = useAgentLook();
 
   if (questions.length === 0) return null;
-
-  // The persona look asks with chips; once answered, both looks keep the same record.
-  if (look === "persona" && !locked && !sent && onSubmit) {
-    return (
-      <AgentQuestionChips
-        onSubmit={(result) => {
-          setCollected(result);
-          onSubmit(result);
-        }}
-        questions={questions}
-      />
-    );
-  }
 
   // ---- answered / read-only: the record of the exchange -------------------
   if (locked || sent) {

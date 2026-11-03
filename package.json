@@ -1,6 +1,6 @@
 {
   "name": "@nerdneuron/agent-react",
-  "version": "0.40.1",
+  "version": "0.40.2",
   "description": "Embeddable AI agent chat widget for Country Club dashboards — floating button, popup panel, fullscreen Agent Mode, MCP tool approvals, and paginated result tables. Built exclusively on @nerdneuron/ui-react.",
   "type": "module",
   "sideEffects": false,

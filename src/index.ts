@@ -1,5 +1,5 @@
 // Country Club Agent Mode — embeddable AI agent widget.
-// Built exclusively on @momentumworld/ui-react; all theming comes from the host
+// Built exclusively on @nerdneuron/ui-react; all theming comes from the host
 // app's design tokens (light/dark follows the dashboard automatically).
 
 export { AgentApiClient, AgentApiError } from "./api-client";

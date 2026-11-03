@@ -15,8 +15,8 @@
     "paths": {
       // Typecheck against the kit's built declarations (single @types/react copy);
       // the runtime import stays external and is resolved by the host bundler.
-      "@momentumworld/ui-react": [
-        "./node_modules/@momentumworld/ui-react/dist/index.d.ts"
+      "@nerdneuron/ui-react": [
+        "./node_modules/@nerdneuron/ui-react/dist/index.d.ts"
       ]
     }
   },

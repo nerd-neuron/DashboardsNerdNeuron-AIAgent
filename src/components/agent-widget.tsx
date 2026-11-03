@@ -1,6 +1,6 @@
 "use client";
 
-import { cn, TooltipProvider, useMediaQuery } from "@momentumworld/ui-react";
+import { cn, TooltipProvider, useMediaQuery } from "@nerdneuron/ui-react";
 import { AnimatePresence, motion } from "motion/react";
 import { SparklesIcon } from "lucide-react";
 import * as React from "react";

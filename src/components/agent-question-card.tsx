@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, cn, Textarea } from "@momentumworld/ui-react";
+import { Button, cn, Textarea } from "@nerdneuron/ui-react";
 import { CheckIcon, CircleHelpIcon, PencilLineIcon } from "lucide-react";
 import * as React from "react";
 

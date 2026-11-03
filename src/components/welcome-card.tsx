@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, cn } from "@momentumworld/ui-react";
+import { Button, cn } from "@nerdneuron/ui-react";
 import { SparklesIcon } from "lucide-react";
 import * as React from "react";
 

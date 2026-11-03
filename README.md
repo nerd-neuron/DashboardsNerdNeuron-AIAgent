@@ -1,4 +1,4 @@
-# @momentumworld/agent-react
+# @nerdneuron/agent-react
 
 Embeddable AI agent chat widget for Country Club dashboards — the frontend for the
 backend's **Agent Mode** (`agent_mode` Django app). A floating button opens a popup
@@ -7,14 +7,14 @@ popup to fullscreen. The agent can call MCP tools on the user's behalf: read-onl
 run automatically, write tools require in-chat user approval. Tabular tool results are
 rendered as paginated, searchable tables.
 
-Built **exclusively** on [`@momentumworld/ui-react`](https://uikit.country.club/AGENT.md) —
+Built **exclusively** on [`@nerdneuron/ui-react`](https://uikit.country.club/AGENT.md) —
 no custom styles or components. Light/dark mode follows the host dashboard's theme
 tokens automatically.
 
 ## Install
 
 ```bash
-pnpm add @momentumworld/agent-react @momentumworld/ui-react
+pnpm add @nerdneuron/agent-react @nerdneuron/ui-react
 ```
 
 Requirements:
@@ -24,9 +24,9 @@ Requirements:
 
 ```css
 @import "tailwindcss";
-@import "@momentumworld/ui-react/styles.css";
-@source "../node_modules/@momentumworld/ui-react/src";
-@source "../node_modules/@momentumworld/agent-react/src";
+@import "@nerdneuron/ui-react/styles.css";
+@source "../node_modules/@nerdneuron/ui-react/src";
+@source "../node_modules/@nerdneuron/agent-react/src";
 ```
 
 - An **Agent Mode client ID**, created in the Country Club office panel
@@ -42,7 +42,7 @@ Requirements:
 1. Create the agent config file (`lib/agent/agent-config.ts`):
 
 ```ts
-import { defineAgentConfig } from "@momentumworld/agent-react";
+import { defineAgentConfig } from "@nerdneuron/agent-react";
 import { getAccessToken } from "@/lib/api/tokens";
 
 export const agentConfig = defineAgentConfig({
@@ -71,7 +71,7 @@ export const agentConfig = defineAgentConfig({
 
 ```tsx
 "use client";
-import { AgentWidget } from "@momentumworld/agent-react";
+import { AgentWidget } from "@nerdneuron/agent-react";
 import { useRouter } from "next/navigation";
 import { agentConfig } from "@/lib/agent/agent-config";
 
@@ -246,7 +246,7 @@ pnpm typecheck      # surfaces any breaking contract changes immediately
 Consumers can also import the full typed surface for their own tooling:
 
 ```ts
-import type { AgentModePaths, AgentModeComponents, AgentModeOperations } from "@momentumworld/agent-react";
+import type { AgentModePaths, AgentModeComponents, AgentModeOperations } from "@nerdneuron/agent-react";
 ```
 
 ## Mentions when the agent is closed
@@ -258,7 +258,7 @@ running in the closed state, so mount the standalone watcher next to that launch
 
 ```tsx
 "use client";
-import { AgentMentionAlerts } from "@momentumworld/agent-react";
+import { AgentMentionAlerts } from "@nerdneuron/agent-react";
 
 export function DashboardAgentLauncher() {
   const { open, setOpen } = useAgentDock();

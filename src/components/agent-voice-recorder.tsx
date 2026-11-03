@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, ThinkingOrb } from "@momentumworld/ui-react";
+import { Button, ThinkingOrb } from "@nerdneuron/ui-react";
 import { CheckIcon, PauseIcon, PlayIcon, SquareIcon, Trash2Icon } from "lucide-react";
 import { motion } from "motion/react";
 import * as React from "react";

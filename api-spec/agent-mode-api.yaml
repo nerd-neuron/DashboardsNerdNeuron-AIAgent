@@ -5,7 +5,7 @@ info:
   description: 'Widget-facing API for embeddable AI agents. Every request requires
     the user''s Country Club JWT (Authorization: Bearer) plus the agent client_id
     as a query parameter; the calling page''s Origin must be on the agent''s allowed-domains
-    list. Consumed by @momentumworld/agent-react.'
+    list. Consumed by @nerdneuron/agent-react.'
 paths:
   /agent-mode/approvals/{call_id}/resolve/:
     post:

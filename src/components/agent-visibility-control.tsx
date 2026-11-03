@@ -14,7 +14,7 @@ import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
-} from "@momentumworld/ui-react";
+} from "@nerdneuron/ui-react";
 import { GlobeIcon, LockIcon, ShieldAlertIcon, SquarePenIcon, UsersIcon } from "lucide-react";
 import * as React from "react";
 

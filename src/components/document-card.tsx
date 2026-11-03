@@ -15,7 +15,7 @@ import {
   TableHeader,
   TableRow,
   Textarea,
-} from "@momentumworld/ui-react";
+} from "@nerdneuron/ui-react";
 import {
   DownloadIcon,
   FileTextIcon,

@@ -1,6 +1,6 @@
 "use client";
 
-import { Avatar, AvatarFallback, AvatarImage, cn } from "@momentumworld/ui-react";
+import { Avatar, AvatarFallback, AvatarImage, cn } from "@nerdneuron/ui-react";
 import { AtSignIcon, XIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import * as React from "react";

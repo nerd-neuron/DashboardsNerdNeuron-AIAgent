@@ -2,11 +2,11 @@
 
 ## What this is
 
-`@momentumworld/agent-react` — the embeddable AI agent chat widget for Country
+`@nerdneuron/agent-react` — the embeddable AI agent chat widget for Country
 Club dashboards: floating button, popup panel, fullscreen Agent Mode, MCP tool
 approvals, paginated result tables, and the on-screen spotlight.
 
-Built **exclusively** on `@momentumworld/ui-react`. Every visual comes from the
+Built **exclusively** on `@nerdneuron/ui-react`. Every visual comes from the
 kit and from the host app's design tokens; this package ships no theme of its own.
 
 - Build: `pnpm build` (tsup for the bundle, `tsc -p tsconfig.build.json` for the
@@ -19,21 +19,36 @@ kit and from the host app's design tokens; this package ships no theme of its ow
 
 ## Publishing to npm
 
-Published as **`@momentumworld/agent-react`** from the `@momentumworld` npm org.
+Published as **`@nerdneuron/agent-react`** from the `nerdneuron` npm org.
 The manifest name is already the published name — there is no scope swap here
 (unlike the UI kit).
 
-Releases up to 0.36.5 went to `@cntyclub/agent-react`. That package is still on
-npm and **must not be unpublished** — apps that have not migrated still resolve
-it. New releases go only to `@momentumworld`.
+This repository is the nerd-neuron copy of `Momentumos/DashboardsCountryClub-AIAgent`,
+which still publishes the same widget as `@momentumworld/agent-react`. Releases from
+here go only to `@nerdneuron`.
 
-### What actually works today: a web login, then a web-authenticated publish
+### Releasing: bump the version, push to main
 
-Verified on 0.38.0 (2026-09-24). The Actions route below is the intended one and
-**does not work yet** — see why under it — so this is the release procedure until
-the trusted publisher has been configured once on npmjs.com.
+1. Bump `version` in `package.json`, commit, push to `main`.
+2. **Publish to npm** (`.github/workflows/publish.yml`) runs on that push. A push that
+   leaves the version alone — or names one already on npm — publishes nothing and
+   stays green. `gh workflow run publish.yml --repo nerd-neuron/DashboardsNerdNeuron-AIAgent --ref main`
+   runs it by hand.
 
-Three facts decide the shape of it:
+npm **Trusted Publishing (OIDC)** authenticates the run: `permissions: id-token: write`
+on a GitHub-hosted runner, no secret of any kind. Provenance is off on purpose — npm
+cannot attest it from a private repository. The trusted publisher names org
+`nerd-neuron`, repo `DashboardsNerdNeuron-AIAgent`, workflow `publish.yml`, environment
+blank; `npm trust list @nerdneuron/agent-react` shows it.
+
+**Never** create an npm access token, put `NPM_TOKEN` in a `.env`, use
+`NODE_AUTH_TOKEN`, run `npm login` inside Actions, or spend a 2FA recovery code.
+
+### Fallback: a web login, then a web-authenticated publish
+
+Only if the run ends in `ENEEDAUTH` (no trusted publisher — as for a brand-new
+package name, which must exist before one can be attached). Three facts decide the
+shape of it:
 
 - `~/.npmrc` on the release Mac holds a **dead token** (`npm whoami` → 401) and
   `auth-type=legacy`. With that file in play `npm publish` uses the dead token, gets a
@@ -57,7 +72,7 @@ NPM_CONFIG_USERCONFIG=$CFG script -q /dev/null npm login --auth-type=web --regis
 #     Hand it to the owner; they sign in as `hellomomentum` (passkey). Then `npm whoami` names them.
 NPM_CONFIG_USERCONFIG=$CFG script -q /dev/null npm publish ./package.tgz --access public --auth-type=web
 #   → prints  https://www.npmjs.com/auth/cli/<id>  (the 2FA step) and waits. Same person approves.
-#     Success line:  + @momentumworld/agent-react@<version>
+#     Success line:  + @nerdneuron/agent-react@<version>
 rm package.tgz                         # untracked and NOT gitignored here
 ```
 
@@ -71,46 +86,22 @@ does not match `Authenticate your account at` / `Login at`.
 at `dist/`, and **npm does not apply those overrides — only pnpm does**. Packing
 with npm would publish a tarball resolving to `src/`.
 
-After `+ @momentumworld/agent-react@<version>` the registry 404s that version for a
-few minutes (`registry.npmjs.org/@momentumworld%2fagent-react/<version>`); poll it
+After `+ @nerdneuron/agent-react@<version>` the registry 404s that version for a
+few minutes (`registry.npmjs.org/@nerdneuron%2fagent-react/<version>`); poll it
 until 200 before bumping a consumer. `dist-tags.latest` flips at the same time.
 
-In a consuming app, `pnpm add @momentumworld/agent-react@<version>` adds a
+In a consuming app, `pnpm add @nerdneuron/agent-react@<version>` adds a
 `minimumReleaseAgeExclude` line to `pnpm-workspace.yaml` for a version this young
 — commit it (the office already carries one per release).
 
-### The intended release: GitHub Actions, no credentials anywhere — once it is set up
-
-1. Bump `version` in `package.json`, commit, push to `main`.
-2. Actions → **Publish to npm** (`.github/workflows/publish.yml`) → Run workflow.
-   (Dispatchable from a shell with `POST /repos/Momentumos/DashboardsCountryClub-AIAgent/actions/workflows/publish.yml/dispatches {"ref":"main"}`
-   and the GitHub token `git credential fill` returns — it has the `workflow` scope.)
-
-npm **Trusted Publishing (OIDC)** is meant to authenticate the run: `permissions:
-id-token: write` on a GitHub-hosted runner, no secret of any kind. Provenance is
-off on purpose — npm cannot attest it from a private repository.
-
-**It fails with `ENEEDAUTH` today** because no trusted publisher is configured for
-this package on npmjs.com — 0.37.0 and 0.38.0 were both published by hand. To make
-this route work, the owner configures it once: npmjs.com → package → Settings →
-**Trusted Publisher**: org `Momentumos`, repo `DashboardsCountryClub-AIAgent`,
-workflow `publish.yml`, environment blank. From then on step 2 is the whole release
-and no link needs approving.
-
-**Never** create an npm access token, put `NPM_TOKEN` in a `.env`, use
-`NODE_AUTH_TOKEN`, run `npm login` inside Actions, or spend a 2FA recovery code.
-Granular tokens cannot publish at all, whatever their bypass-2FA setting — that
-is what the old `403`s were. 2FA on `hellomomentum` is a **passkey**, so there is
-no 6-digit code to type anywhere in either route.
-
 ### Releasing alongside the kit
 
-This package peer-depends on `@momentumworld/ui-react`. When both change, the
+This package peer-depends on `@nerdneuron/ui-react`. When both change, the
 kit ships first — `pnpm install` here cannot resolve a kit version that is not
 on npm yet, so the lockfile (and therefore CI) stays broken until it is.
 
 ## Repo
 
-- `github.com/Momentumos/DashboardsCountryClub-AIAgent`, branch `main`, private.
+- `github.com/nerd-neuron/DashboardsNerdNeuron-AIAgent`, branch `main`, private.
 - `publish.sh` is a deprecated local fallback, kept for reference only.
 - Commit trailer: `Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>`.

@@ -1,6 +1,6 @@
 "use client";
 
-import { cn } from "@momentumworld/ui-react";
+import { cn } from "@nerdneuron/ui-react";
 import * as React from "react";
 
 /** Words cycled beside the orb so the wait feels alive (Claude-style). */

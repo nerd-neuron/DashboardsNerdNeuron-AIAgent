@@ -1,20 +1,28 @@
-# Publish @momentumworld/agent-react to npm via npm Trusted Publishing (OIDC).
+# Publish @nerdneuron/agent-react to npm via npm Trusted Publishing (OIDC).
 #
 # There is no npm token anywhere in this workflow. npm exchanges the GitHub
 # OIDC token minted by `id-token: write` for a short-lived publish credential,
 # which is why the trusted publisher on npmjs.com must name this repository AND
-# this filename (publish.yml) exactly.
+# this filename (publish.yml) exactly, with no environment.
 #
-# Release process is unchanged from ./publish.sh: bump the version in
-# package.json, commit it, then run this workflow from the Actions tab.
+# Release: bump the version in package.json and push it to main. A push that
+# leaves the version alone (or names one already on npm) publishes nothing.
+# The Actions tab can also run it by hand.
 name: Publish to npm
 
 on:
+  push:
+    branches: [main]
+    paths: [package.json]
   workflow_dispatch:
 
 permissions:
   contents: read
   id-token: write
+
+concurrency:
+  group: publish-npm
+  cancel-in-progress: false
 
 jobs:
   publish:
@@ -28,11 +36,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Skip a version that is already on npm
+        id: check
+        run: |
+          NAME=$(node -p "require('./package.json').name")
+          VERSION=$(node -p "require('./package.json').version")
+          if npm view "$NAME@$VERSION" version >/dev/null 2>&1; then
+            echo "::notice::$NAME@$VERSION is already on npm — nothing to publish."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Publishing $NAME@$VERSION"
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: pnpm/action-setup@v4
+        if: steps.check.outputs.publish == 'true'
         with:
           version: 11
 
       - uses: actions/setup-node@v4
+        if: steps.check.outputs.publish == 'true'
         # No registry-url on purpose: it would write an .npmrc expecting
         # NODE_AUTH_TOKEN, which trusted publishing must not use.
         with:
@@ -40,34 +63,29 @@ jobs:
           cache: pnpm
 
       - name: Use an npm CLI that supports trusted publishing
+        if: steps.check.outputs.publish == 'true'
         # Trusted publishing needs npm >= 11.5.1; Node 22 ships npm 10.
         run: |
           npm install -g npm@latest
           npm --version
 
       - name: Install
+        if: steps.check.outputs.publish == 'true'
         run: pnpm install --frozen-lockfile
 
-      - name: Refuse to republish an existing version
-        run: |
-          NAME=$(node -p "require('./package.json').name")
-          VERSION=$(node -p "require('./package.json').version")
-          echo "Publishing $NAME@$VERSION"
-          if npm view "$NAME@$VERSION" version >/dev/null 2>&1; then
-            echo "::error::$NAME@$VERSION is already on npm. Bump the version first."
-            exit 1
-          fi
-
       - name: Typecheck
+        if: steps.check.outputs.publish == 'true'
         run: pnpm typecheck
 
       - name: Build
+        if: steps.check.outputs.publish == 'true'
         run: pnpm build
 
       - name: Pack
-        # pnpm pack (not npm) because only pnpm applies the publishConfig
-        # main/module/types/exports overrides that repoint the tarball at dist/.
+        if: steps.check.outputs.publish == 'true'
+        # pnpm pack (not npm) because only pnpm applies publishConfig overrides.
         run: pnpm pack --out ./package.tgz
 
       - name: Publish
+        if: steps.check.outputs.publish == 'true'
         run: npm publish ./package.tgz --access public

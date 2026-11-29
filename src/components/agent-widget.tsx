@@ -421,7 +421,7 @@ export function AgentWidget({
                 type="button"
                 aria-label="Open assistant"
                 onClick={() => setOpen(true)}
-                className="flex size-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg outline-none transition-transform hover:scale-105 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                className="flex size-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-float outline-none transition-transform hover:scale-105 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
                 <SparklesIcon className="size-6" />
               </button>
@@ -501,7 +501,7 @@ export function AgentWidget({
               fullscreen
                 ? "inset-0"
                 : cn(
-                    "rounded-2xl border border-border shadow-2xl",
+                    "rounded-3xl border border-border shadow-float",
                     position === "bottom-left"
                       ? "bottom-4 left-4 sm:bottom-6 sm:left-6"
                       : "right-4 bottom-4 sm:right-6 sm:bottom-6",

@@ -99,7 +99,7 @@ export function ThinkingIndicator({ className, intervalMs = 1800, phrases }: Thi
     <div
       aria-label="Assistant is working"
       className={cn(
-        "fade-in-0 flex w-fit animate-in items-center gap-2.5 rounded-2xl rounded-bl-md bg-muted px-3.5 py-2.5 duration-200",
+        "fade-in-0 flex w-fit animate-in items-center gap-2.5 rounded-3xl rounded-bl-md bg-muted px-4 py-3 duration-200",
         className,
       )}
       data-slot="thinking-indicator"

@@ -574,7 +574,7 @@ export function DocumentCard({ block }: { block: DocumentBlock }) {
   const version = block.version ?? 1;
 
   return (
-    <div className="w-full max-w-full overflow-hidden rounded-xl border border-border bg-card shadow-xs">
+    <div className="w-full max-w-full overflow-hidden rounded-2xl border border-border bg-card shadow-soft">
       <div className="flex items-center gap-2 border-border/72 border-b px-3 py-2">
         <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/8 text-primary [&_svg]:size-4">
           <FileTextIcon />

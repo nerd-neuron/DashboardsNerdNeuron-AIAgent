@@ -82,7 +82,7 @@ function MentionToast({
   return (
     <motion.div
       animate={{ opacity: 1, scale: 1, y: 0 }}
-      className="pointer-events-auto w-full max-w-md overflow-hidden rounded-xl border border-border bg-popover shadow-lg"
+      className="pointer-events-auto w-full max-w-md overflow-hidden rounded-2xl border border-border bg-popover shadow-float"
       exit={{ opacity: 0, scale: 0.96, y: -12 }}
       initial={{ opacity: 0, scale: 0.96, y: -12 }}
       layout

@@ -43,7 +43,7 @@ export function WelcomeCard({ className, onStart, welcome }: WelcomeCardProps) {
         className="pointer-events-none absolute -top-10 -right-10 size-32 rounded-full bg-primary/10 blur-2xl"
       />
       <div className="flex items-center gap-2">
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-brand-gradient text-white">
           <SparklesIcon className="size-4" />
         </span>
         <div className="font-medium text-sm">{welcome.title}</div>

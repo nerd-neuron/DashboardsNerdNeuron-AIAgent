@@ -1,7 +1,7 @@
 "use client";
 
-import { Avatar, AvatarFallback, AvatarImage, Button, cn } from "@nerdneuron/ui-react";
-import { ArrowUpIcon, BotIcon, FileTextIcon, MicIcon, PaperclipIcon, SquareIcon, XIcon } from "lucide-react";
+import { Avatar, AvatarFallback, AvatarImage, cn } from "@nerdneuron/ui-react";
+import { ArrowUpIcon, AtSignIcon, BotIcon, FileTextIcon, MicIcon, PaperclipIcon, SquareIcon, XIcon } from "lucide-react";
 import * as React from "react";
 
 import { formatBytes, isImageFile } from "../file-support";
@@ -53,6 +53,10 @@ export interface AgentComposerProps {
    */
   focusSignal?: string | number;
 }
+
+/** The composer's round tool buttons (attach, mention, voice) — the kit's ChatComposer look. */
+const TOOL_BUTTON =
+  "inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground outline-none transition-[background-color,color,scale] duration-200 hover:bg-panel hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:scale-95 disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-[18px] [&_svg]:stroke-[1.75]";
 
 /** Append dictated text to what's already typed, inserting a space when needed. */
 function appendText(current: string, addition: string): string {
@@ -209,6 +213,19 @@ export function AgentComposer({
     }
   };
 
+  // The @ button: open the picker as if "@" had been typed at the caret.
+  const startMention = () => {
+    const textarea = textareaRef.current;
+    const caret = textarea?.selectionStart ?? value.length;
+    const before = value.slice(0, caret);
+    const insert = before === "" || /\s$/.test(before) ? "@" : " @";
+    const next = before + insert + value.slice(caret);
+    const nextCaret = caret + insert.length;
+    pendingCaret.current = nextCaret;
+    onValueChange(next);
+    detectMention(next, nextCaret);
+  };
+
   const finishRecording = (text: string) => {
     setRecording(false);
     if (text) onValueChange(appendText(value, text));
@@ -227,7 +244,7 @@ export function AgentComposer({
     >
       <div
         className={cn(
-          "relative flex flex-col gap-1.5 rounded-3xl border border-input bg-popover p-2 shadow-soft transition-[border-color,box-shadow] duration-150 focus-within:border-ring/64 focus-within:ring-2 focus-within:ring-ring/24 dark:bg-input/32",
+          "relative flex flex-col gap-1.5 rounded-[1.6rem] border border-black/[0.05] bg-card p-2 shadow-soft transition-[border-color,box-shadow] duration-200 focus-within:border-brand-500/60 focus-within:shadow-float dark:border-white/[0.06]",
           disabled && "opacity-64",
         )}
       >
@@ -331,33 +348,9 @@ export function AgentComposer({
             transcribe={onTranscribe}
           />
         ) : (
-          <div className="flex items-end gap-1.5">
-            {onPickFiles ? (
-              <>
-                <input
-                  accept={acceptAttribute}
-                  className="hidden"
-                  multiple
-                  onChange={handlePick}
-                  ref={inputRef}
-                  type="file"
-                />
-                <Button
-                  aria-label="Attach files"
-                  className="shrink-0 self-center"
-                  disabled={disabled}
-                  onClick={() => inputRef.current?.click()}
-                  size="icon-sm"
-                  type="button"
-                  variant="ghost"
-                >
-                  <PaperclipIcon />
-                </Button>
-              </>
-            ) : null}
-
+          <div className="flex flex-col gap-1">
             <textarea
-              className="max-h-36 min-h-8 flex-1 resize-none self-center bg-transparent py-1.5 pl-1.5 text-sm outline-none placeholder:text-muted-foreground"
+              className="max-h-36 min-h-10 w-full resize-none bg-transparent px-2.5 pt-1.5 text-[14.5px] text-foreground leading-relaxed outline-none placeholder:text-muted-foreground/70"
               disabled={disabled}
               onChange={(event) => {
                 onValueChange(event.target.value);
@@ -408,42 +401,78 @@ export function AgentComposer({
               value={value}
             />
 
-            {voiceAvailable ? (
-              <Button
-                aria-label="Record voice"
-                className="shrink-0 self-center"
-                disabled={disabled}
-                onClick={() => setRecording(true)}
-                size="icon-sm"
-                type="button"
-                variant="ghost"
-              >
-                <MicIcon />
-              </Button>
-            ) : null}
+            <div className="flex items-center gap-1">
+              {onPickFiles ? (
+                <>
+                  <input
+                    accept={acceptAttribute}
+                    className="hidden"
+                    multiple
+                    onChange={handlePick}
+                    ref={inputRef}
+                    type="file"
+                  />
+                  <button
+                    aria-label="Attach files"
+                    className={TOOL_BUTTON}
+                    disabled={disabled}
+                    onClick={() => inputRef.current?.click()}
+                    title="Attach files"
+                    type="button"
+                  >
+                    <PaperclipIcon />
+                  </button>
+                </>
+              ) : null}
+              {mentionables?.length ? (
+                <button
+                  aria-label="Mention someone"
+                  className={TOOL_BUTTON}
+                  disabled={disabled}
+                  onClick={startMention}
+                  title="Mention someone"
+                  type="button"
+                >
+                  <AtSignIcon />
+                </button>
+              ) : null}
 
-            {busy && onStop ? (
-              <Button
-                aria-label="Stop"
-                className="shrink-0 rounded-full before:rounded-full"
-                onClick={onStop}
-                size="icon-sm"
-                type="button"
-                variant="destructive"
-              >
-                <SquareIcon className="fill-current" />
-              </Button>
-            ) : (
-              <Button
-                aria-label="Send message"
-                className="shrink-0 rounded-full before:rounded-full"
-                disabled={!canSubmit}
-                size="icon-sm"
-                type="submit"
-              >
-                <ArrowUpIcon />
-              </Button>
-            )}
+              <div className="ml-auto flex items-center gap-1.5">
+                {voiceAvailable ? (
+                  <button
+                    aria-label="Record voice"
+                    className={TOOL_BUTTON}
+                    disabled={disabled}
+                    onClick={() => setRecording(true)}
+                    title="Record voice"
+                    type="button"
+                  >
+                    <MicIcon />
+                  </button>
+                ) : null}
+
+                {busy && onStop ? (
+                  <button
+                    aria-label="Stop"
+                    className="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-foreground text-background transition-[scale] duration-200 active:scale-95 [&_svg]:size-3.5"
+                    onClick={onStop}
+                    title="Stop"
+                    type="button"
+                  >
+                    <SquareIcon className="fill-current" />
+                  </button>
+                ) : (
+                  <button
+                    aria-label="Send message"
+                    className="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-linear-to-b from-brand-600 to-brand-700 text-brand-ink shadow-[0_6px_14px_-8px_var(--brand-700)] transition-[scale,opacity] duration-200 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 [&_svg]:size-[18px]"
+                    disabled={!canSubmit}
+                    type="submit"
+                  >
+                    <ArrowUpIcon />
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
         )}
       </div>

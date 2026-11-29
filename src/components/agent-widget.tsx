@@ -421,7 +421,7 @@ export function AgentWidget({
                 type="button"
                 aria-label="Open assistant"
                 onClick={() => setOpen(true)}
-                className="flex size-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-float outline-none transition-transform hover:scale-105 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                className="flex size-14 items-center justify-center rounded-full bg-brand-gradient text-white shadow-[0_14px_30px_-12px_var(--brand-700)] outline-none transition-transform hover:scale-105 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
                 <SparklesIcon className="size-6" />
               </button>

@@ -33,7 +33,7 @@ export function WelcomeCard({ className, onStart, welcome }: WelcomeCardProps) {
   return (
     <div
       className={cn(
-        "relative w-full max-w-sm overflow-hidden rounded-2xl border border-border bg-card p-4 text-left shadow-xs",
+        "relative w-full max-w-sm overflow-hidden rounded-3xl border border-border bg-card p-5 text-left shadow-soft",
         className,
       )}
       data-agent-welcome

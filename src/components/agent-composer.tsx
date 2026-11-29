@@ -227,12 +227,12 @@ export function AgentComposer({
     >
       <div
         className={cn(
-          "relative flex flex-col gap-1.5 rounded-2xl border border-input bg-popover p-1.5 shadow-xs transition-[border-color,box-shadow] duration-150 focus-within:border-ring/64 focus-within:ring-2 focus-within:ring-ring/24 dark:bg-input/32",
+          "relative flex flex-col gap-1.5 rounded-3xl border border-input bg-popover p-2 shadow-soft transition-[border-color,box-shadow] duration-150 focus-within:border-ring/64 focus-within:ring-2 focus-within:ring-ring/24 dark:bg-input/32",
           disabled && "opacity-64",
         )}
       >
         {mentionOpen ? (
-          <div className="absolute inset-x-1 bottom-full z-20 mb-1.5 overflow-hidden rounded-xl border border-border bg-popover py-1 shadow-md">
+          <div className="absolute inset-x-1 bottom-full z-20 mb-1.5 overflow-hidden rounded-2xl border border-border bg-popover py-1 shadow-float">
             {mentionItems.length === 0 ? (
               <div className="px-2.5 py-1.5 text-muted-foreground text-sm">
                 No one matching “{mention?.query}”

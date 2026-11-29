@@ -36,7 +36,7 @@ export function AgentSpotlightCard({ block, className, onReplay }: AgentSpotligh
 
   return (
     <div
-      className={cn("w-full max-w-full rounded-xl border border-border bg-card p-3 shadow-xs", className)}
+      className={cn("w-full max-w-full rounded-2xl border border-border bg-card p-3.5 shadow-soft", className)}
       data-spotlight-request={block.request_id}
     >
       <div className="flex items-start justify-between gap-2">

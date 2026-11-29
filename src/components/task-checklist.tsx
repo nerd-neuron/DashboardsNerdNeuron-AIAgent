@@ -16,7 +16,7 @@ export function TaskChecklist({ tasks }: { tasks: TaskItem[] }) {
   const done = tasks.filter((task) => task.status === "done").length;
 
   return (
-    <div className="w-full max-w-full rounded-xl border border-border bg-card p-3 shadow-xs">
+    <div className="w-full max-w-full rounded-2xl border border-border bg-card p-3.5 shadow-soft">
       <div className="mb-2 flex items-center gap-1.5 font-medium text-sm">
         <ListChecksIcon className="size-4 text-muted-foreground" />
         Tasks

@@ -151,7 +151,7 @@ function StepDetail({
 }) {
   const { details, summary, title } = resolveToolPresentation(describeToolCall, step.name, step.args);
   return (
-    <div className="rounded-lg border border-border/72 bg-card p-2.5">
+    <div className="rounded-xl border border-border/72 bg-card p-3">
       <div className="flex items-center gap-1.5 font-medium text-sm">
         {step.status === "running" ? (
           <span className="size-1.5 animate-pulse rounded-full bg-warning" />

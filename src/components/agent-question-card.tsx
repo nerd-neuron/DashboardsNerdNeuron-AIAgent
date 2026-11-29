@@ -72,7 +72,7 @@ function OptionRow({
     <button
       aria-pressed={checked}
       className={cn(
-        "flex w-full cursor-pointer items-start gap-2.5 rounded-lg border px-2.5 py-2 text-left transition-colors",
+        "flex w-full cursor-pointer items-start gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-colors",
         checked ? "border-primary/60 bg-primary/8" : "border-border/72 hover:bg-muted/60",
       )}
       onClick={onClick}
@@ -140,7 +140,7 @@ export function AgentQuestionCard({ block, onSubmit, readOnly = false }: AgentQu
   if (locked || sent) {
     const stored = block.answers ?? collected ?? answers;
     return (
-      <div className="w-full max-w-full rounded-xl border border-border bg-card p-3 shadow-xs">
+      <div className="w-full max-w-full rounded-2xl border border-border bg-card p-3.5 shadow-soft">
         <div className="mb-2 flex items-center gap-1.5 font-medium text-sm">
           <CircleHelpIcon className="size-4 text-muted-foreground" />
           {submitted || sent ? "Your answers" : "Questions"}
@@ -227,7 +227,7 @@ export function AgentQuestionCard({ block, onSubmit, readOnly = false }: AgentQu
   };
 
   return (
-    <div className="w-full max-w-full rounded-xl border border-border bg-card p-3 shadow-xs">
+    <div className="w-full max-w-full rounded-2xl border border-border bg-card p-3.5 shadow-soft">
       <div className="mb-2 flex items-center gap-1.5">
         <CircleHelpIcon className="size-4 shrink-0 text-muted-foreground" />
         <span className="min-w-0 truncate rounded-full bg-muted px-2 py-0.5 font-medium text-[11px] text-foreground/80">

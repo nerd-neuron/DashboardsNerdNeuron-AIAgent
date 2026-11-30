@@ -22,7 +22,6 @@ import {
   Popover,
   PopoverPopup,
   PopoverTrigger,
-  Spinner,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -71,7 +70,7 @@ import type {
 } from "../types";
 import { AgentComposer } from "./agent-composer";
 import { AgentVisibilityControl } from "./agent-visibility-control";
-import { BootLoader } from "./boot-loader";
+import { BootLoader, TranscriptSkeleton } from "./boot-loader";
 import { ChatScroller } from "./chat-scroller";
 import { ConfirmDialog } from "./confirm-dialog";
 import { CopyButton } from "./copy-button";
@@ -1035,8 +1034,8 @@ export function AgentPanel({
               <>
                 {isPublic && chat.catchUpSummary ? <CatchUpCard summary={chat.catchUpSummary} /> : null}
                 {chat.loadingOlder ? (
-                  <div className="flex justify-center py-1.5">
-                    <Spinner className="size-4 text-muted-foreground" />
+                  <div aria-busy="true" aria-label="Loading earlier messages" className="flex flex-col gap-4 py-1.5" role="status">
+                    <TranscriptSkeleton rows={2} />
                   </div>
                 ) : null}
                 {(() => {

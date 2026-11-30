@@ -7,6 +7,7 @@ import {
   Badge,
   Button,
   cn,
+  Skeleton,
   Spinner,
   Table,
   TableBody,
@@ -263,8 +264,14 @@ function VersionHistory({
 }) {
   if (versions === null) {
     return (
-      <div className="flex items-center gap-2 p-4 text-muted-foreground text-sm">
-        <Spinner className="size-4" /> Loading history…
+      <div aria-busy="true" aria-label="Loading history" className="flex flex-col gap-3 p-4" role="status">
+        {[0, 1, 2].map((row) => (
+          <div className="flex items-center gap-3" key={row}>
+            <Skeleton className="size-7 flex-none rounded-full" />
+            <Skeleton className="h-3 rounded-full" style={{ width: `${62 - row * 12}%` }} />
+            <Skeleton className="ml-auto h-3 w-14 rounded-full" />
+          </div>
+        ))}
       </div>
     );
   }
@@ -463,8 +470,14 @@ function DocumentViewer({ block, onClose }: { block: DocumentBlock; onClose: () 
         <div className="min-h-0 flex-1 overflow-auto p-4">
           {isCsv ? (
             grid === null ? (
-              <div className="flex items-center gap-2 text-muted-foreground text-sm">
-                <Spinner className="size-4" /> Loading…
+              <div aria-busy="true" aria-label="Loading the table" className="flex flex-col gap-2" role="status">
+                {[0, 1, 2, 3, 4, 5].map((row) => (
+                  <div className="grid grid-cols-4 gap-3" key={row}>
+                    {[0, 1, 2, 3].map((cell) => (
+                      <Skeleton className={row === 0 ? "h-4 rounded-md" : "h-3 rounded-full"} key={cell} />
+                    ))}
+                  </div>
+                ))}
               </div>
             ) : (
               <CsvGrid

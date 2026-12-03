@@ -1,13 +1,7 @@
-# Publish @nerdneuron/agent-react to npm via npm Trusted Publishing (OIDC).
-#
-# There is no npm token anywhere in this workflow. npm exchanges the GitHub
-# OIDC token minted by `id-token: write` for a short-lived publish credential,
-# which is why the trusted publisher on npmjs.com must name this repository AND
-# this filename (publish.yml) exactly, with no environment.
-#
-# Release: bump the version in package.json and push it to main. A push that
-# leaves the version alone (or names one already on npm) publishes nothing.
-# The Actions tab can also run it by hand.
+# Publish to npm on the nerd-neuron ARC runner.
+# Set the repository's NPM_TOKEN Actions secret to a granular token with publish access
+# to this package and permission to publish without an interactive 2FA prompt.
+# Release: bump the version in package.json on main or dispatch a release from the Actions tab.
 name: Publish to npm
 
 on:
@@ -18,7 +12,6 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 concurrency:
   group: publish-npm
@@ -26,7 +19,7 @@ concurrency:
 
 jobs:
   publish:
-    runs-on: ubuntu-latest
+    runs-on: nerd-neuron-runner
 
     env:
       # This repository is PRIVATE, and npm cannot attest provenance from a
@@ -35,6 +28,16 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          registry-url: https://registry.npmjs.org
+          cache: pnpm
 
       - name: Skip a version that is already on npm
         id: check
@@ -48,26 +51,6 @@ jobs:
             echo "Publishing $NAME@$VERSION"
             echo "publish=true" >> "$GITHUB_OUTPUT"
           fi
-
-      - uses: pnpm/action-setup@v4
-        if: steps.check.outputs.publish == 'true'
-        with:
-          version: 11
-
-      - uses: actions/setup-node@v4
-        if: steps.check.outputs.publish == 'true'
-        # No registry-url on purpose: it would write an .npmrc expecting
-        # NODE_AUTH_TOKEN, which trusted publishing must not use.
-        with:
-          node-version: "22"
-          cache: pnpm
-
-      - name: Use an npm CLI that supports trusted publishing
-        if: steps.check.outputs.publish == 'true'
-        # Trusted publishing needs npm >= 11.5.1; Node 22 ships npm 10.
-        run: |
-          npm install -g npm@latest
-          npm --version
 
       - name: Install
         if: steps.check.outputs.publish == 'true'
@@ -88,4 +71,8 @@ jobs:
 
       - name: Publish
         if: steps.check.outputs.publish == 'true'
-        run: npm publish ./package.tgz --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          : "${NODE_AUTH_TOKEN:?Set the repository NPM_TOKEN Actions secret}"
+          npm publish ./package.tgz --access public
